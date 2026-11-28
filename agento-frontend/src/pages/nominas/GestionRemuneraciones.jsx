@@ -51,6 +51,7 @@ import ReporteComisionesHeModal from '../../modules/remuneraciones/components/Re
 import EnviarBoletasCorreoModal from '../../modules/remuneraciones/components/EnviarBoletasCorreoModal';
 import TelecreditoBcpModal from '../../modules/remuneraciones/components/TelecreditoBcpModal';
 import PagosSemanalesZazuTab from '../../modules/remuneraciones/components/PagosSemanalesZazuTab';
+import GestionClasesExternas from '../../modules/clases-externas/pages/GestionClasesExternas';
 import { useRemuneraciones } from '../../modules/remuneraciones/hooks/useRemuneraciones';
 import { colorForName, initialsForName } from '../../utils/avatarColor';
 
@@ -979,9 +980,12 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
               onClick={() => setBoletaImprimirId(boleta.id)}
             />
           </Tooltip>
-          <Tooltip title="Configuración de planilla">
-            <Button size="small" type="text" icon={<SettingOutlined />} onClick={() => abrirConfiguracion(boleta)} disabled={!puedeGestionarCiclos} />
-          </Tooltip>
+          {/* Las instructoras con pago por hora no tienen configuración de planilla; el resto de locadores la conserva. */}
+          {boleta.snapshot_reglas_version !== 'recibos-honorarios-v4-por-hora' && (
+            <Tooltip title="Configuración de planilla">
+              <Button size="small" type="text" icon={<SettingOutlined />} onClick={() => abrirConfiguracion(boleta)} disabled={!puedeGestionarCiclos} />
+            </Tooltip>
+          )}
           {boleta.estado === 'calculada' && puedeCalcular && (
             <Tooltip title="Agregar horas extra y recalcular esta boleta">
               <Button size="small" type="text" icon={<ClockCircleOutlined />} onClick={() => setBoletaHorasExtra(boleta)} />
@@ -1324,6 +1328,12 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
               />
             ),
           },
+          // Pago por clases: opt-in por empresa (Configuraciones → Empresas → «Pago por clases habilitado»).
+          ...(user?.empresa?.pago_por_clases_habilitado ? [{
+            key: 'pago-por-clases',
+            label: 'Clases dictadas',
+            children: <GestionClasesExternas user={user} />,
+          }] : []),
           {
             key: 'cts-gratificaciones',
             label: 'CTS y gratificaciones',

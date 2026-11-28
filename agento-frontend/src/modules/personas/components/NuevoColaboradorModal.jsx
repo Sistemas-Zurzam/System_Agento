@@ -5,7 +5,7 @@ import {
   IdcardOutlined,
   WalletOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Tabs, Tag, Upload } from 'antd';
+import { Alert, App, Avatar, Button, Checkbox, ConfigProvider, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Tabs, Tag, Upload } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import TelefonoInput from '../../../components/TelefonoInput';
@@ -94,6 +94,29 @@ function campoLabel(texto) {
 }
 
 /**
+ * Medidas del formulario (espacio entre campos y entre etiqueta y control). Se aplican solo a este modal con los
+ * tokens de componente de Ant Design, sin tocar colores ni radios del tema global.
+ */
+const TEMA_FORMULARIO = {
+  components: {
+    Form: { itemMarginBottom: 16, verticalLabelPadding: '0 0 6px' },
+  },
+};
+
+/**
+ * Encabezado de sección dentro de una pestaña: agrupa campos relacionados para que
+ * la pestaña no sea una sola grilla larga. Usa solo la escala de grises y tamaños
+ * que ya usa el formulario (texto pequeño en mayúsculas, sin colores nuevos).
+ */
+function SeccionTitulo({ children }) {
+  return (
+    <div className="border-b border-gray-100 pb-1 text-xs font-medium uppercase tracking-wide text-gray-500">
+      {children}
+    </div>
+  );
+}
+
+/**
  * Controlado por el Form.Item que lo envuelve (recibe value/onChange como
  * props, igual que AreaSelect): intercepta la opción "+ Crear nuevo
  * horario" internamente en vez de dejar que Form.Item enganche su propio
@@ -166,6 +189,11 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
   const regimenLaboral = Form.useWatch('regimen_laboral', form);
   const sistemaPrevisionalActivo = Form.useWatch('sistema_previsional', form);
   const esHonorarios = regimenLaboral === 'Locacion de Servicios';
+  const modoCalculo = Form.useWatch('modo_calculo_honorarios', form);
+  const esPorHora = esHonorarios && modoCalculo === 'por_hora';
+  const modoCalculoOptions = MODO_CALCULO_HONORARIOS_OPTIONS.filter(
+    (o) => o.value !== 'por_hora' || user?.empresa?.pago_por_clases_habilitado,
+  );
   const esAfp = !esHonorarios && sistemaPrevisionalActivo && sistemaPrevisionalActivo !== 'onp';
 
   useEffect(() => {
@@ -234,7 +262,7 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
     // Trabajador de confianza sin horario: no hay con qué generar un
     // calendario inicial — se deja vacío en vez de llamar al endpoint
     // (que exige horario_id) y se avanza directo al paso 2.
-    if (valores.es_trabajador_confianza && !valores.horario_id) {
+    if ((valores.es_trabajador_confianza || valores.modo_calculo_honorarios === 'por_hora') && !valores.horario_id) {
       setCalendarioDias([]);
       setCalendarioDiasOriginal([]);
       setPaso(2);
@@ -363,11 +391,13 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
       open={open}
       onCancel={onCancel}
       footer={footer}
-      width={paso === 1 ? { xs: '95%', sm: '90%', lg: 820 } : { xs: '92%', sm: 760 }}
+      width={paso === 1 ? { xs: '95%', sm: '90%', lg: 900 } : { xs: '92%', sm: 760 }}
       centered
       destroyOnHidden
+      styles={{ body: { maxHeight: 'calc(100vh - 220px)', overflowY: 'auto', paddingRight: 4 } }}
     >
-      <Form form={form} layout="vertical" size="small">
+      <ConfigProvider theme={TEMA_FORMULARIO}>
+      <Form form={form} layout="vertical" size="middle">
         <div style={{ display: paso === 1 ? 'block' : 'none' }}>
           <Tabs
             activeKey={tabPaso1}
@@ -378,22 +408,23 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                 forceRender: true,
                 label: <span><IdcardOutlined /> Información personal</span>,
                 children: (
-                  <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-4">
                     <div className="flex items-center gap-3">
                       <Avatar size={56} src={fotoPreview} icon={<IdcardOutlined />} />
                       <Upload accept="image/jpeg,image/png,image/webp" showUploadList={false} beforeUpload={handleSeleccionarFoto}>
-                        <Button size="small" icon={<CameraOutlined />}>
+                        <Button icon={<CameraOutlined />}>
                           {fotoPreview ? 'Cambiar foto' : 'Foto de perfil (opcional)'}
                         </Button>
                       </Upload>
                     </div>
+                    <SeccionTitulo>Datos de identidad</SeccionTitulo>
                     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-4">
                       <Form.Item
                         label={campoLabel('Nombres')}
                         name="nombres"
                         rules={[{ required: true, message: 'Requerido' }]}
                       >
-                        <Input placeholder="Ej: JUAN" />
+                        <Input placeholder="Ej: JUAN" autoFocus />
                       </Form.Item>
                       <Form.Item
                         label={campoLabel('Apellido paterno')}
@@ -431,6 +462,7 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                         <Input />
                       </Form.Item>
                     </div>
+                    <SeccionTitulo>Residencia y contacto</SeccionTitulo>
                     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
                       <Form.Item label={campoLabel('Ciudad de residencia')} name="ciudad_residencia">
                         <Input placeholder="Ej: Lima" />
@@ -473,8 +505,9 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                 forceRender: true,
                 label: <span><BankOutlined /> Información de contrato</span>,
                 children: (
-                  <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-4">
                     <p className="-mt-1 text-xs text-gray-400">{user?.empresa?.nombre_comercial}</p>
+                    <SeccionTitulo>Puesto y ubicación</SeccionTitulo>
                     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
                       <Form.Item
                         label={campoLabel('Sede')}
@@ -498,6 +531,7 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                         <Input placeholder="Ej: Analista" />
                       </Form.Item>
                     </div>
+                    <SeccionTitulo>Contrato</SeccionTitulo>
                     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
                       <Form.Item
                         label={campoLabel('Tipo de Contrato')}
@@ -567,6 +601,7 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                         </Form.Item>
                       )}
                     </div>
+                    <SeccionTitulo>Vigencia y pago</SeccionTitulo>
                     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
                       <Form.Item
                         label={campoLabel('Fecha de Ingreso')}
@@ -590,48 +625,44 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                         name="periodicidad_pago"
                         rules={[{ required: true, message: 'Requerido' }]}
                       >
-                        <Select placeholder="Selecciona" options={periodicidadOptions} />
+                        <Select placeholder="Selecciona" options={periodicidadOptions} disabled={esPorHora} />
                       </Form.Item>
                       {esHonorarios && (
                         <Form.Item
                           label={campoLabel('Cálculo del honorario')}
                           name="modo_calculo_honorarios"
-                          extra="Pago por días presentes usa Honorario/30 por cada día con asistencia presente."
+                          extra={esPorHora
+                            ? 'El salario es la tarifa por hora: el pago sale de las clases dictadas en el ciclo mensual.'
+                            : 'Por días presentes: honorario ÷ 30 × días con asistencia.'}
                         >
-                          <Select options={MODO_CALCULO_HONORARIOS_OPTIONS} />
+                          <Select
+                            options={modoCalculoOptions}
+                            onChange={(valor) => {
+                              if (valor === 'por_hora') form.setFieldValue('periodicidad_pago', 'mensual');
+                            }}
+                          />
                         </Form.Item>
                       )}
-                    </div>
-                    <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-                      <Form.Item label={campoLabel('Salario')} required>
-                        <div className="flex gap-1">
+                      <Form.Item label={campoLabel(esPorHora ? 'Tarifa por hora' : 'Salario')} required>
+                        <Space.Compact className="w-full">
                           <Form.Item name="moneda_salario" noStyle rules={[{ required: true }]}>
-                            <Select className="w-20" options={MONEDA_OPTIONS.map((o) => ({ ...o, label: o.value }))} />
+                            <Select style={{ width: 84, flex: '0 0 auto' }} options={MONEDA_OPTIONS.map((o) => ({ ...o, label: o.value }))} />
                           </Form.Item>
                           <Form.Item name="salario" noStyle rules={[{ required: true, message: 'Requerido' }]}>
-                            <InputNumber min={0} step={0.01} className="w-full" />
+                            <InputNumber min={0} step={0.01} precision={2} placeholder="0.00" style={{ flex: '1 1 auto', width: '100%' }} />
                           </Form.Item>
-                        </div>
+                        </Space.Compact>
                       </Form.Item>
-                      <Form.Item
-                        label={<span className="invisible">.</span>}
-                        name="contabilizar_tardanzas"
-                        valuePropName="checked"
-                      >
+                    </div>
+                    <SeccionTitulo>Control de asistencia</SeccionTitulo>
+                    <div className="flex flex-wrap gap-x-6">
+                      <Form.Item name="contabilizar_tardanzas" valuePropName="checked" className="mb-1">
                         <Checkbox>Contabilizar tardanzas</Checkbox>
                       </Form.Item>
-                      <Form.Item
-                        label={<span className="invisible">.</span>}
-                        name="contabilizar_horas_extra"
-                        valuePropName="checked"
-                      >
+                      <Form.Item name="contabilizar_horas_extra" valuePropName="checked" className="mb-1">
                         <Checkbox>Contabilizar horas extra</Checkbox>
                       </Form.Item>
-                      <Form.Item
-                        label={<span className="invisible">.</span>}
-                        name="contabilizar_faltas"
-                        valuePropName="checked"
-                      >
+                      <Form.Item name="contabilizar_faltas" valuePropName="checked" className="mb-1">
                         <Checkbox>Contabilizar faltas</Checkbox>
                       </Form.Item>
                     </div>
@@ -643,7 +674,8 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                 forceRender: true,
                 label: <span><WalletOutlined /> Información remunerativa</span>,
                 children: (
-                  <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-4">
+                    <SeccionTitulo>Beneficios y previsión</SeccionTitulo>
                     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
                       <Form.Item label={campoLabel('CTS')} name="cts_cuenta">
                         <Input placeholder="Cuenta / entidad CTS" />
@@ -689,6 +721,7 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                         </Form.Item>
                       </div>
                     )}
+                    <SeccionTitulo>Cuenta bancaria</SeccionTitulo>
                     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
                       <Form.Item label={campoLabel('Banco')} name="banco">
                         <Select allowClear placeholder="Selecciona banco" options={BANCO_OPTIONS} />
@@ -720,48 +753,53 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
                 forceRender: true,
                 label: <span><ClockCircleOutlined /> Información de trabajo</span>,
                 children: (
-                  <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <Form.Item
-                      label={campoLabel('Horario asignado')}
-                      name="horario_id"
-                      rules={[{ required: !esConfianza, message: 'Requerido' }]}
-                      extra={esConfianza ? 'Opcional para un trabajador de confianza — puede dejarse sin asignar o conservarse solo como referencia.' : undefined}
-                    >
-                      <HorarioSelect
-                        horarios={horarios}
-                        puedeCrear={puedeCrearHorario}
-                        onCrearNuevo={() => setHorarioModalOpen(true)}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      label={campoLabel('Modalidad de trabajo')}
-                      name="modalidad_trabajo"
-                      rules={[{ required: true, message: 'Requerido' }]}
-                    >
-                      <Select placeholder="Selecciona" options={MODALIDAD_TRABAJO_OPTIONS} />
-                    </Form.Item>
-                    <Form.Item label={campoLabel('Tolerancia particular (min)')} name="tolerancia_particular_minutos">
-                      <InputNumber min={0} className="w-full" placeholder="Usar la del horario" />
-                    </Form.Item>
-                    {esHorarioRotativo && (
-                      <>
-                        <Alert
-                          type="warning"
-                          showIcon
-                          className="sm:col-span-2 lg:col-span-3 mb-1"
-                          message="Horario rotativo"
-                          description="Los días de descanso pueden variar semanalmente. Aquí solo defines cuántos descansos corresponden al colaborador. Las fechas específicas se programarán posteriormente desde Planificación de horarios. Si una fecha llega sin programación, Agento no la considerará automáticamente falta ni descanso; quedará pendiente de clasificación."
+                  <div className="flex flex-col gap-4">
+                    <SeccionTitulo>Horario y modalidad</SeccionTitulo>
+                    <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+                      <Form.Item
+                        label={campoLabel('Horario asignado')}
+                        name="horario_id"
+                        rules={[{ required: !esConfianza && !esPorHora, message: 'Requerido' }]}
+                        extra={esPorHora
+                          ? 'No aplica a quien cobra por hora: se le paga por las clases que dicta, no por asistencia a un horario.'
+                          : esConfianza ? 'Opcional para un trabajador de confianza — puede dejarse sin asignar o conservarse solo como referencia.' : undefined}
+                      >
+                        <HorarioSelect
+                          horarios={horarios}
+                          puedeCrear={puedeCrearHorario}
+                          onCrearNuevo={() => setHorarioModalOpen(true)}
                         />
-                        <Form.Item
-                          label={campoLabel('Días de descanso por semana')}
-                          name="dias_descanso_rotativo_por_semana"
-                          extra="Cuántos días libres le corresponden por semana (varía por persona)."
-                          rules={[{ required: true, message: 'Obligatorio para un horario rotativo' }]}
-                        >
-                          <InputNumber min={1} max={6} className="w-full" />
-                        </Form.Item>
-                      </>
-                    )}
+                      </Form.Item>
+                      <Form.Item
+                        label={campoLabel('Modalidad de trabajo')}
+                        name="modalidad_trabajo"
+                        rules={[{ required: true, message: 'Requerido' }]}
+                      >
+                        <Select placeholder="Selecciona" options={MODALIDAD_TRABAJO_OPTIONS} />
+                      </Form.Item>
+                      <Form.Item label={campoLabel('Tolerancia particular (min)')} name="tolerancia_particular_minutos">
+                        <InputNumber min={0} className="w-full" placeholder="Usar la del horario" />
+                      </Form.Item>
+                      {esHorarioRotativo && (
+                        <>
+                          <Alert
+                            type="warning"
+                            showIcon
+                            className="sm:col-span-2 lg:col-span-3 mb-1"
+                            message="Horario rotativo"
+                            description="Los días de descanso pueden variar semanalmente. Aquí solo defines cuántos descansos corresponden al colaborador. Las fechas específicas se programarán posteriormente desde Planificación de horarios. Si una fecha llega sin programación, Agento no la considerará automáticamente falta ni descanso; quedará pendiente de clasificación."
+                          />
+                          <Form.Item
+                            label={campoLabel('Días de descanso por semana')}
+                            name="dias_descanso_rotativo_por_semana"
+                            extra="Cuántos días libres le corresponden por semana (varía por persona)."
+                            rules={[{ required: true, message: 'Obligatorio para un horario rotativo' }]}
+                          >
+                            <InputNumber min={1} max={6} className="w-full" />
+                          </Form.Item>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ),
               },
@@ -769,6 +807,7 @@ export default function NuevoColaboradorModal({ open, user, onSubmit, onCancel, 
           />
         </div>
       </Form>
+      </ConfigProvider>
 
       {paso === 2 && calendarioDias.length === 0 && (
         <Alert

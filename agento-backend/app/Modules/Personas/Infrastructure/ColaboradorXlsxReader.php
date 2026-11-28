@@ -34,13 +34,15 @@ class ColaboradorXlsxReader
         // empresas del mismo grupo — sin esta columna no había forma de
         // saber a cuál pertenece cada fila.
         'empresa',
+        // Honorarios / pago por clases: opcionales (ver ENCABEZADOS_OPCIONALES).
+        'modo_calculo_honorarios', 'tiene_suspension_renta_4ta',
     ];
 
     /** Columnas Sí/No que se convierten a booleano (null si vienen vacías). */
-    private const CAMPOS_BOOLEANOS = ['contabilizar_tardanzas', 'contabilizar_faltas', 'contabilizar_horas_extra', 'es_trabajador_confianza'];
+    private const CAMPOS_BOOLEANOS = ['contabilizar_tardanzas', 'contabilizar_faltas', 'contabilizar_horas_extra', 'es_trabajador_confianza', 'tiene_suspension_renta_4ta'];
 
     /** Columnas agregadas después de la primera versión de la plantilla. */
-    private const ENCABEZADOS_OPCIONALES = ['contabilizar_faltas'];
+    private const ENCABEZADOS_OPCIONALES = ['contabilizar_faltas', 'modo_calculo_honorarios', 'tiene_suspension_renta_4ta'];
 
     private int $filasInvalidas = 0;
 
@@ -105,6 +107,7 @@ class ColaboradorXlsxReader
             $fila['modalidad_trabajo'] = $fila['modalidad_trabajo'] !== null ? Str::lower($fila['modalidad_trabajo']) : null;
             $fila['moneda_salario'] = $fila['moneda_salario'] !== null ? Str::upper($fila['moneda_salario']) : null;
             $fila['periodicidad_pago'] = $fila['periodicidad_pago'] !== null ? Str::lower($fila['periodicidad_pago']) : null;
+            $fila['modo_calculo_honorarios'] = $fila['modo_calculo_honorarios'] !== null ? Str::lower($fila['modo_calculo_honorarios']) : null;
             $fila['tipo_cuenta'] = $fila['tipo_cuenta'] !== null ? Str::lower($fila['tipo_cuenta']) : null;
             $fila['moneda_cuenta'] = $fila['moneda_cuenta'] !== null ? Str::upper($fila['moneda_cuenta']) : null;
 

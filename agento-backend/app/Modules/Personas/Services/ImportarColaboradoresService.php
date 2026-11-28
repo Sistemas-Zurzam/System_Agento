@@ -14,6 +14,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -183,13 +184,15 @@ class ImportarColaboradoresService
 
         // V3 P3 — trabajador de confianza no necesita horario obligatorio;
         // para cualquier otro sigue siendo requerido.
-        $esConfianza = (bool) $fila['es_trabajador_confianza'];
-        $horario = $fila['horario'] ? $horarios->get(mb_strtolower($fila['horario'])) : null;
+        // Quien cobra «Por hora» (instructoras) tampoco lleva horario: se le paga por clases dictadas.
+        $esPorHora = ($fila['modo_calculo_honorarios'] ?? null) === 'por_hora';
+        $esConfianza = (bool) $fila['es_trabajador_confianza'] || $esPorHora;
+        $horario = ! $esPorHora && $fila['horario'] ? $horarios->get(mb_strtolower($fila['horario'])) : null;
         if (! $horario) {
             if (! $esConfianza) {
                 $errores[] = $fila['horario']
                     ? "Horario \"{$fila['horario']}\" no existe o está inactivo."
-                    : 'horario es obligatorio — indica cuál le corresponde (déjalo vacío solo si es trabajador de confianza).';
+                    : 'horario es obligatorio — indica cuál le corresponde (déjalo vacío solo si es trabajador de confianza o cobra por hora).';
             }
         } elseif ($fila['fecha_ingreso'] && ! $this->horarioVigente($horario, $fila['fecha_ingreso'])) {
             $errores[] = 'El horario indicado no está vigente para la fecha de ingreso.';
@@ -201,6 +204,15 @@ class ImportarColaboradoresService
 
         if ($fila['tipo_contrato'] !== 'locacion_servicios' && $fila['periodicidad_pago'] && $fila['periodicidad_pago'] !== 'mensual') {
             $errores[] = 'La periodicidad debe ser mensual para este tipo de contrato.';
+        }
+        // «Por hora» (instructoras): mismas reglas que el formulario (empresa con pago por clases, locador, mensual).
+        // Se valida acá para que el error salga en la previsualización y no recién al importar.
+        if ($empresa && ($fila['modo_calculo_honorarios'] ?? null) === 'por_hora') {
+            try {
+                $this->colaboradores->exigirReglasPagoPorHora($empresa, 'por_hora', $fila['periodicidad_pago'], $fila['regimen_laboral']);
+            } catch (ValidationException $e) {
+                $errores = array_merge($errores, collect($e->errors())->flatten()->all());
+            }
         }
         if ($fila['tipo_contrato'] === 'plazo_fijo' && ! $fila['fecha_fin_contrato']) {
             $errores[] = 'fecha_fin_contrato es obligatoria para un contrato a plazo fijo.';
@@ -242,6 +254,8 @@ class ImportarColaboradoresService
                 'salario' => $fila['salario'],
                 'moneda_salario' => $fila['moneda_salario'],
                 'periodicidad_pago' => $fila['periodicidad_pago'],
+                'modo_calculo_honorarios' => $fila['modo_calculo_honorarios'] ?? null,
+                'tiene_suspension_renta_4ta' => (bool) ($fila['tiene_suspension_renta_4ta'] ?? false),
                 'asignacion_familiar' => $fila['asignacion_familiar'],
                 'pais_residencia' => $fila['pais_residencia'],
                 'ciudad_residencia' => $fila['ciudad_residencia'],

@@ -48,6 +48,12 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
   const vigente = colaborador?.remuneracion;
   const puedeGestionarNomina = user?.role === 'administrador' || user?.permisos?.includes('nominas.gestionar_ciclos');
   const esHonorarios = regimenLaboral === 'Locacion de Servicios';
+  const modoCalculo = Form.useWatch('modo_calculo_honorarios', form);
+  const esPorHora = esHonorarios && modoCalculo === 'por_hora';
+  // «Por hora» solo se ofrece si la empresa activó el pago por clases (o si el colaborador ya lo tiene).
+  const modoCalculoOptions = MODO_CALCULO_HONORARIOS_OPTIONS.filter(
+    (o) => o.value !== 'por_hora' || user?.empresa?.pago_por_clases_habilitado || vigente?.modo_calculo_honorarios === 'por_hora',
+  );
   const esAfp = !esHonorarios && sistemaPrevisional && sistemaPrevisional !== 'onp';
 
   useEffect(() => {
@@ -307,7 +313,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
             Los cambios de importe crean una nueva fila de historial. Si solo corriges la fecha, se ajusta la vigencia de la remuneración actual.
           </p>
           <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-5">
-            <Form.Item label="Salario" required className="sm:col-span-2">
+            <Form.Item label={esPorHora ? 'Tarifa por hora' : 'Salario'} required className="sm:col-span-2">
               <div className="flex gap-1.5">
                 <Form.Item name="moneda_salario" noStyle rules={[{ required: true }]}>
                   <Select style={{ width: 80, flex: '0 0 auto' }} options={MONEDA_OPTIONS.map((o) => ({ ...o, label: o.value }))} />
@@ -318,16 +324,23 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
               </div>
             </Form.Item>
             <Form.Item label="Periodicidad" name="periodicidad_pago" rules={[{ required: true }]}>
-              <Select options={PERIODICIDAD_OPTIONS} />
+              <Select options={PERIODICIDAD_OPTIONS} disabled={esPorHora} />
             </Form.Item>
             {esHonorarios && (
               <Form.Item
                 label="Cálculo del honorario"
                 name="modo_calculo_honorarios"
-                extra="Pago por días presentes usa Honorario/30 por cada día con asistencia presente."
+                extra={esPorHora
+                  ? 'El salario es la tarifa por hora: el pago sale de las clases dictadas en el ciclo mensual.'
+                  : 'Por días presentes: honorario ÷ 30 × días con asistencia.'}
                 className="sm:col-span-2"
               >
-                <Select options={MODO_CALCULO_HONORARIOS_OPTIONS} />
+                <Select
+                  options={modoCalculoOptions}
+                  onChange={(valor) => {
+                    if (valor === 'por_hora') form.setFieldValue('periodicidad_pago', 'mensual');
+                  }}
+                />
               </Form.Item>
             )}
             <Form.Item label="Asignación familiar" name="asignacion_familiar">

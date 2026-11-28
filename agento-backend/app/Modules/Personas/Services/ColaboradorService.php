@@ -407,6 +407,33 @@ class ColaboradorService
      * agosto sigue usando el sueldo vigente en agosto aunque hoy ya haya
      * cambiado.
      */
+    /**
+     * «Por hora» (instructoras de empresas con pago por clases): el salario es la tarifa por hora y el pago sale de las
+     * clases dictadas en el ciclo mensual de Nóminas. Solo vale para locadores de empresas que activaron «Pago por
+     * clases» y con periodicidad mensual: Nóminas excluye de su planilla mensual a quien está en «semanal», y esa
+     * instructora no se pagaría.
+     */
+    public function exigirReglasPagoPorHora(Empresa $empresa, ?string $modo, ?string $periodicidad, ?string $regimen): void
+    {
+        if ($modo !== 'por_hora') {
+            return;
+        }
+
+        $errores = [];
+        if (! $empresa->pago_por_clases_habilitado) {
+            $errores['modo_calculo_honorarios'] = ['La empresa no tiene habilitado el pago por clases.'];
+        } elseif ($regimen !== 'Locacion de Servicios') {
+            $errores['modo_calculo_honorarios'] = ['El pago por hora solo aplica a locadores de servicios.'];
+        }
+        if ($periodicidad !== 'mensual') {
+            $errores['periodicidad_pago'] = ['El pago por hora requiere periodicidad mensual: se paga en el ciclo mensual con las clases dictadas.'];
+        }
+
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+    }
+
     public function actualizarRemuneracion(Empresa $empresa, Colaborador $colaborador, array $datos): Colaborador
     {
         if ($colaborador->empresa_id !== $empresa->id) {
@@ -414,6 +441,13 @@ class ColaboradorService
         }
 
         $vigente = $colaborador->remuneraciones()->orderByDesc('vigencia_desde')->orderByDesc('id')->first();
+
+        $this->exigirReglasPagoPorHora(
+            $empresa,
+            $datos['modo_calculo_honorarios'] ?? null,
+            $datos['periodicidad_pago'] ?? $vigente?->periodicidad_pago ?? 'mensual',
+            $colaborador->regimen_laboral,
+        );
 
         $mismaRemuneracion = $vigente
             && (float) $datos['salario'] === (float) $vigente->salario
@@ -932,6 +966,13 @@ class ColaboradorService
             $datos['area_id'],
             $datos['horario_id'] ?? null,
             $datos['fecha_ingreso'],
+        );
+
+        $this->exigirReglasPagoPorHora(
+            $empresa,
+            $datos['modo_calculo_honorarios'] ?? null,
+            $datos['periodicidad_pago'] ?? null,
+            $datos['regimen_laboral'] ?? null,
         );
 
         return DB::transaction(function () use ($empresa, $datos) {

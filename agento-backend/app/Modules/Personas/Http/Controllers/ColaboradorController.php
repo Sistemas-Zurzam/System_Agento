@@ -235,7 +235,7 @@ class ColaboradorController extends Controller
             'salario' => ['required', 'numeric', 'min:0'],
             'moneda_salario' => ['nullable', Rule::in(['PEN', 'USD'])],
             'periodicidad_pago' => ['nullable', Rule::in(['mensual', 'quincenal', 'semanal'])],
-            'modo_calculo_honorarios' => ['nullable', Rule::in(['mensual_con_faltas', 'por_dias_presentes'])],
+            'modo_calculo_honorarios' => ['nullable', Rule::in(['mensual_con_faltas', 'por_dias_presentes', 'por_hora'])],
             'asignacion_familiar' => ['nullable', 'numeric', 'min:0'],
             'vigencia_desde' => ['required', 'date'],
         ]);
@@ -472,7 +472,14 @@ class ColaboradorController extends Controller
         // "empresa" nunca deje escribir a mano una empresa ajena.
         $nombresHorarios = Horario::where('activo', true)->orderBy('nombre')->pluck('nombre')->all();
         $nombresEmpresas = $this->empresasAutorizadas($request)->pluck('nombre_comercial')->sort()->values()->all();
-        $libro = (new ColaboradorPlantillaGenerator)->generar($nombresHorarios, $nombresEmpresas);
+        // La plantilla se adapta a la empresa activa: con pago por clases habilitado el ejemplo es una instructora
+        // por hora (sin horario). Sigue siendo un solo formato: cualquier fila puede ser de cualquier tipo.
+        $empresaActiva = $request->user('api')->empresa;
+        $ejemploInstructora = (bool) $empresaActiva?->pago_por_clases_habilitado;
+        if ($ejemploInstructora) {
+            $nombresEmpresas = array_values(array_unique([$empresaActiva->nombre_comercial, ...$nombresEmpresas]));
+        }
+        $libro = (new ColaboradorPlantillaGenerator)->generar($nombresHorarios, $nombresEmpresas, $ejemploInstructora);
         $escritor = new Xlsx($libro);
 
         return response()->streamDownload(function () use ($escritor) {

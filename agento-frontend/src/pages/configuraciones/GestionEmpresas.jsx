@@ -1,4 +1,5 @@
 import {
+  ApiOutlined,
   BankOutlined,
   BellOutlined,
   AuditOutlined,
@@ -14,6 +15,7 @@ import { useEffect, useMemo } from 'react';
 import Auditoria from '../../modules/auditoria/pages/Auditoria';
 import CatalogosSunat from '../../modules/configuracion/pages/CatalogosSunat';
 import Empresas from '../../modules/configuracion/pages/Empresas';
+import Integraciones from '../../modules/configuracion/pages/Integraciones';
 import ParametrosRemunerativos from '../../modules/configuracion/pages/ParametrosRemunerativos';
 import Permisos from '../../modules/configuracion/pages/Permisos';
 import UsuariosRoles from '../../modules/configuracion/pages/UsuariosRoles';
@@ -56,6 +58,7 @@ export default function GestionEmpresas({
 }) {
   const isAdmin = user?.role === 'administrador';
   const puedeVerUsuarios = user?.permisos?.includes('usuarios.ver');
+  const puedeGestionarIntegraciones = user?.permisos?.includes('empresas.editar');
   const puedeControlAcceso = user?.permisos?.includes('control_acceso.marcar');
   const puedeVerAuditoria = user?.permisos?.includes('auditoria.ver');
   const puedeVerParametrosRemunerativos =
@@ -101,8 +104,12 @@ export default function GestionEmpresas({
       tabs.push({ key: 'permisos', label: 'Permisos', icon: <SafetyOutlined /> });
     }
 
+    if (puedeGestionarIntegraciones) {
+      tabs.push({ key: 'integraciones', label: 'Integraciones', icon: <ApiOutlined /> });
+    }
+
     return tabs;
-  }, [isAdmin, puedeVerUsuarios]);
+  }, [isAdmin, puedeVerUsuarios, puedeGestionarIntegraciones]);
 
   const sistemaTabs = useMemo(() => {
     const tabs = [];
@@ -182,6 +189,7 @@ export default function GestionEmpresas({
         {activeTab === 'empresas' && <Empresas user={user} />}
         {activeTab === 'usuarios-roles' && puedeVerUsuarios && <UsuariosRoles user={user} />}
         {activeTab === 'permisos' && isAdmin && <Permisos />}
+        {activeTab === 'integraciones' && puedeGestionarIntegraciones && <Integraciones user={user} />}
         {activeTab === 'auditoria' && puedeVerAuditoria && <Auditoria />}
         {activeTab === 'parametros-remunerativos' && puedeVerParametrosRemunerativos && (
           <ParametrosRemunerativos user={user} />
