@@ -3,6 +3,7 @@
 namespace App\Modules\Integraciones\Application;
 
 use App\Modules\Integraciones\Models\CredencialIntegracion;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -28,6 +29,25 @@ class CredencialesIntegracion
         ]);
 
         return ['credencial' => $credencial, 'token' => $token];
+    }
+
+    /**
+     * Credenciales de una empresa, de la más reciente a la más antigua. Sin EmpresaScope en el modelo: el filtro por
+     * empresa es explícito.
+     *
+     * @return Collection<int, CredencialIntegracion>
+     */
+    public function listar(int $empresaId): Collection
+    {
+        return CredencialIntegracion::where('empresa_id', $empresaId)->orderByDesc('id')->get();
+    }
+
+    /** Revoca la credencial: desde ese momento su token deja de autenticar. Es irreversible (se crea otra). */
+    public function revocar(CredencialIntegracion $credencial): CredencialIntegracion
+    {
+        $credencial->forceFill(['activo' => false])->save();
+
+        return $credencial;
     }
 
     /** La credencial vigente de ese proveedor a la que pertenece el token, o null. Marca el último uso. */

@@ -1,0 +1,79 @@
+<?php
+
+namespace App\Modules\Integraciones\Application;
+
+use App\Modules\Integraciones\Domain\CalculadoraPagoClases;
+use App\Modules\Integraciones\Models\ClaseExterna;
+use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Models\ColaboradorRemuneracion;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+
+/**
+ * Pone precio a un conjunto de clases dictadas: tarifa por hora de la titular vigente a la fecha de cada clase ×
+ * duración de la clase (reglas en Domain\CalculadoraPagoClases). La tarifa por hora es el «salario» de la remuneración
+ * vigente de la titular cuando su modo de cálculo es «por_hora» (se registra en la ficha del colaborador).
+ *
+ * Lo usan dos consumidores: el panel de clases (para ver el monto estimado de cada clase) y el ciclo mensual de
+ * Nóminas, a través de PagoPorClasesDelPeriodo.
+ */
+class ValorizarClases
+{
+    public function __construct(private readonly CalculadoraPagoClases $calculadora) {}
+
+    /**
+     * @param  Collection<int, ClaseExterna>  $clases
+     * @return array{
+     *     clases: array<string, array{monto: string, tarifa: ?string, motivo: ?string}>,
+     *     por_colaborador: array<int, array{clases: int, bruto: string}>
+     * }
+     */
+    public function ejecutar(Collection $clases, int $empresaId): array
+    {
+        // ColaboradorRemuneracion no tiene empresa_id: se limita a colaboradores de la empresa.
+        $idsTitulares = Colaborador::where('empresa_id', $empresaId)
+            ->whereIn('id', $clases->pluck('titular_colaborador_id')->filter()->unique()->all())
+            ->pluck('id')->all();
+        $remuneraciones = ColaboradorRemuneracion::whereIn('colaborador_id', $idsTitulares)
+            ->orderByDesc('vigencia_desde')->orderByDesc('id')->get()->groupBy('colaborador_id');
+
+        $entrada = [];
+        foreach ($clases as $clase) {
+            // Una clase observada por otro motivo (DNI desconocido, fuera de periodo, duplicada) no se paga.
+            $bloqueada = $clase->observacion !== null && $clase->observacion !== CalculadoraPagoClases::MOTIVO_SIN_TARIFA;
+            $entrada[] = [
+                'clase_id' => $clase->clase_id,
+                'estado' => $bloqueada ? 'no_dictada' : $clase->estado,
+                'ejecutor_id' => $clase->ejecutor_colaborador_id,
+                'tarifa_hora_titular' => $this->tarifaHoraVigente($remuneraciones->get($clase->titular_colaborador_id), $clase->fecha),
+                'minutos' => $this->minutos((string) $clase->hora_inicio, (string) $clase->hora_fin),
+            ];
+        }
+
+        return $this->calculadora->calcular($entrada);
+    }
+
+    /**
+     * Tarifa por hora de la titular a la fecha de la clase: el salario de su remuneración vigente ese día, solo si esa
+     * remuneración está en modo «por_hora». Si la vigente es de otro tipo (p. ej. mensual) no hay tarifa por hora.
+     *
+     * @param  Collection<int, ColaboradorRemuneracion>|null  $remuneraciones  de la más reciente a la más antigua
+     */
+    private function tarifaHoraVigente(?Collection $remuneraciones, $fecha): ?string
+    {
+        $vigente = $remuneraciones?->first(fn (ColaboradorRemuneracion $r) => $r->vigencia_desde->lte($fecha));
+
+        return $vigente?->modo_calculo_honorarios === 'por_hora' && (float) $vigente->salario > 0
+            ? (string) $vigente->salario
+            : null;
+    }
+
+    /** Duración de la clase en minutos (0 si la hora de fin no es posterior a la de inicio). */
+    private function minutos(string $horaInicio, string $horaFin): int
+    {
+        $inicio = Carbon::createFromFormat('H:i:s', strlen($horaInicio) === 5 ? $horaInicio.':00' : $horaInicio);
+        $fin = Carbon::createFromFormat('H:i:s', strlen($horaFin) === 5 ? $horaFin.':00' : $horaFin);
+
+        return max(0, (int) $inicio->diffInMinutes($fin, false));
+    }
+}

@@ -43,7 +43,12 @@ class StoreColaboradorRequest extends FormRequest
             // este FormRequest (nunca recibe una request HTTP real) — un
             // closure que lea $this->boolean(...) siempre leería del
             // request vacío, nunca de los datos de la fila del Excel.
+            // «Por hora» (instructoras): se les paga por clases dictadas, no por
+            // asistencia a un horario, así que no llevan horario. exclude_if
+            // (regla string, igual que required_unless) funciona también en la
+            // instancia "en frío" del importador.
             'horario_id' => [
+                'exclude_if:modo_calculo_honorarios,por_hora',
                 'required_unless:es_trabajador_confianza,true',
                 'nullable', 'integer', 'exists:horarios,id',
             ],
@@ -104,7 +109,7 @@ class StoreColaboradorRequest extends FormRequest
             'salario' => ['required', 'numeric', 'min:0'],
             'moneda_salario' => ['required', Rule::in(['PEN', 'USD'])],
             'periodicidad_pago' => ['required', Rule::in(['mensual', 'quincenal', 'semanal'])],
-            'modo_calculo_honorarios' => ['nullable', Rule::in(['mensual_con_faltas', 'por_dias_presentes'])],
+            'modo_calculo_honorarios' => ['nullable', Rule::in(['mensual_con_faltas', 'por_dias_presentes', 'por_hora'])],
             'asignacion_familiar' => ['nullable', 'numeric', 'min:0'],
 
             // Sin horario no hay calendario que generar (ver horario_id) —
@@ -126,7 +131,7 @@ class StoreColaboradorRequest extends FormRequest
             // puede repetirse acá: este closure nunca corre en ese flujo.
             'calendario' => [
                 function ($attribute, $value, $fail) {
-                    if ($this->boolean('es_trabajador_confianza') || filled($this->input('dias_descanso_rotativo_por_semana'))) {
+                    if ($this->boolean('es_trabajador_confianza') || $this->input('modo_calculo_honorarios') === 'por_hora' || filled($this->input('dias_descanso_rotativo_por_semana'))) {
                         return;
                     }
                     if (! is_array($value) || count($value) === 0) {

@@ -32,6 +32,7 @@ const CONFIG_PATHS = {
   empresas: '/Empresas',
   'usuarios-roles': '/usuarios-roles',
   permisos: '/permisos',
+  integraciones: '/integraciones',
   auditoria: '/auditoria',
   'parametros-remunerativos': '/parametros-remunerativos',
   'catalogos-sunat': '/catalogos-sunat',

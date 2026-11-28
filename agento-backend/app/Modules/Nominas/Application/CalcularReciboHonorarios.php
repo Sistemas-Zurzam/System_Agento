@@ -4,6 +4,7 @@ namespace App\Modules\Nominas\Application;
 
 use App\Modules\Asistencia\Models\AsistenciaHoraExtra;
 use App\Modules\Asistencia\Models\AsistenciaResultadoDiario;
+use App\Modules\Integraciones\Application\PagoPorClasesDelPeriodo;
 use App\Modules\Nominas\Models\ColaboradorConceptoPeriodo;
 use App\Modules\Nominas\Support\ParametrosVigentesResolver;
 use App\Modules\Nominas\Support\PeriodoAsistenciaCiclo;
@@ -59,6 +60,10 @@ class CalcularReciboHonorarios
             $colaborador, $periodoAsistencia['inicio'], $periodoAsistencia['fin']
         );
         $pagoPorDiasPresentes = $remuneracion?->modo_calculo_honorarios === 'por_dias_presentes';
+        // Instructoras con pago por clases: el «salario» es la tarifa por hora y el honorario del período es lo que
+        // valen las clases que dictaron (Integraciones). Solo se activa con este modo, que no usan las demás empresas.
+        $pagoPorHora = $remuneracion?->modo_calculo_honorarios === 'por_hora';
+        $pagoPorClases = $pagoPorHora ? app(PagoPorClasesDelPeriodo::class)->ejecutar($colaborador, $fechaInicio, $fechaFin) : null;
         // Esta modalidad paga exactamente el período mostrado en la
         // planilla; el corte diferido no arrastra presentes de otro mes.
         $finPresentes = $finAsistencia !== null ? min($fechaFin, $finAsistencia) : $fechaFin;
@@ -93,14 +98,18 @@ class CalcularReciboHonorarios
             // Solo el Proyectado por rango (ej. una quincena); la planilla
             // real nunca lo activa. Por días presentes ya se acota al rango.
             + ($prorratearRango ? ProrateoRango::diasNoPagados($fechaInicio, $fechaFin, $colaborador->fecha_cese) : 0.0);
-        $honorarioDelPeriodo = $pagoPorDiasPresentes
+        $honorarioDelPeriodo = $pagoPorHora
+            ? round((float) $pagoPorClases['monto'], 2)
+            : ($pagoPorDiasPresentes
             ? round(($honorarioBruto / 30) * $asistenciaParaPago['dias_presentes'], 2)
             : ($diasNoPagadosPorIngresoTardio > 0
                 ? round($honorarioBruto * max(0, 30 - $diasNoPagadosPorIngresoTardio) / 30, 2)
-                : $honorarioBruto);
+                : $honorarioBruto));
 
         $conceptosManuales = $this->conceptosDelPeriodo($colaborador, $cicloId);
         $feriadosTrabajados = AsistenciaResultadoDiario::where('colaborador_id', $colaborador->id)
+            // Por hora: el «salario» es una tarifa, no un honorario mensual; el feriado trabajado (base/30) no aplica.
+            ->when($pagoPorHora, fn ($query) => $query->whereRaw('1 = 0'))
             ->whereBetween('fecha', [$fechaInicio, $fechaFin])
             ->where(function ($query): void {
                 // ProcesarAsistenciaDiaria guarda el estado como "feriado"
@@ -148,6 +157,9 @@ class CalcularReciboHonorarios
 
         $retencion = 0.0;
         $alertas = [];
+        if ($pagoPorHora && $pagoPorClases['sin_tarifa'] > 0) {
+            $alertas[] = "{$pagoPorClases['sin_tarifa']} clase(s) dictada(s) no se pagaron: la instructora titular no tiene tarifa por hora vigente a la fecha de la clase.";
+        }
 
         if ($colaborador->tiene_suspension_renta_4ta) {
             $formulaRetencion = 'Sin retención — el colaborador presentó constancia de suspensión de retenciones de renta de 4ta.';
@@ -167,13 +179,16 @@ class CalcularReciboHonorarios
             'base_utilizada' => null,
             'tasa_aplicada' => null,
             'cantidad' => null,
-            'formula_texto' => $pagoPorDiasPresentes
+            'formula_texto' => $pagoPorHora
+                ? "Clases dictadas en el período: {$pagoPorClases['clases']} clase(s), ".round($pagoPorClases['minutos'] / 60, 2).' hora(s)'
+                    .($pagoPorClases['tarifas'] ? ' — tarifa(s) por hora aplicada(s): S/ '.implode(', S/ ', $pagoPorClases['tarifas']) : '')
+                : ($pagoPorDiasPresentes
                 ? "Honorario/30 (".round($honorarioBruto / 30, 2)." × {$asistenciaParaPago['dias_presentes']} día(s) con asistencia presente"
                     .($asistenciaParaPago['fechas_presentes'] ? ' — '.implode(', ', $asistenciaParaPago['fechas_presentes']) : '')
                     .($diasProyectados > 0 ? " — incluye {$diasProyectados} día(s) proyectados sin asistencia procesada" : '')
                 : ($diasNoPagadosPorIngresoTardio > 0
                     ? "Monto pactado vigente para este período — excluye {$diasNoPagadosPorIngresoTardio} día(s) fuera del vínculo (ingreso {$colaborador->fecha_ingreso->toDateString()}".($colaborador->fecha_cese ? ", cese {$colaborador->fecha_cese->toDateString()}" : '').')'
-                    : 'Monto pactado vigente para este período (historial remunerativo del colaborador)'),
+                    : 'Monto pactado vigente para este período (historial remunerativo del colaborador)')),
         ]];
 
         $egresos = [[
@@ -206,7 +221,8 @@ class CalcularReciboHonorarios
             ['codigo' => 'HE_35', 'horas' => $asistencia['horas_he35'], 'tasa' => $parametros['horas_extra_tasa_x35']],
             ['codigo' => 'HE_100', 'horas' => $asistencia['horas_he100'], 'tasa' => $parametros['horas_extra_tasa_nocturna']],
         ] as $tramo) {
-            if ($tramo['horas'] <= 0) {
+            // Por hora: sin horas extra sobre una tarifa (el valor-hora es la propia tarifa).
+            if ($tramo['horas'] <= 0 || $pagoPorHora) {
                 continue;
             }
 
@@ -221,7 +237,7 @@ class CalcularReciboHonorarios
             ];
         }
 
-        if ($asistencia['minutos_tardanza'] > 0) {
+        if ($asistencia['minutos_tardanza'] > 0 && ! $pagoPorHora) {
             $valorMinuto = $valorHora / 60;
             $egresos[] = [
                 'codigo' => 'DESCUENTO_TARDANZA',
@@ -233,7 +249,7 @@ class CalcularReciboHonorarios
             ];
         }
 
-        if (! $pagoPorDiasPresentes && $asistencia['dias_falta'] > 0) {
+        if (! $pagoPorDiasPresentes && ! $pagoPorHora && $asistencia['dias_falta'] > 0) {
             $valorDia = $honorarioBruto / 30;
             $egresos[] = [
                 'codigo' => 'DESCUENTO_FALTA',
@@ -280,9 +296,11 @@ class CalcularReciboHonorarios
             'total_aportaciones' => 0.0,
             'neto_a_pagar' => round($totalIngresos - $totalEgresos, 2),
             'snapshot_parametros_version' => $parametros['version_id'],
-            'snapshot_reglas_version' => $pagoPorDiasPresentes
-                ? 'recibos-honorarios-v3-dias-presentes'
-                : 'recibos-honorarios-v2-asistencia-configurable',
+            'snapshot_reglas_version' => $pagoPorHora
+                ? 'recibos-honorarios-v4-por-hora'
+                : ($pagoPorDiasPresentes
+                    ? 'recibos-honorarios-v3-dias-presentes'
+                    : 'recibos-honorarios-v2-asistencia-configurable'),
             'alertas' => $alertas,
         ];
     }

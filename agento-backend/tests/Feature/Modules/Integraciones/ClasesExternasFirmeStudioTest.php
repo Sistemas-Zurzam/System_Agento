@@ -76,6 +76,63 @@ class ClasesExternasFirmeStudioTest extends TestCase
         return $this->withHeaders(['X-Api-Key' => $token ?? $this->token])->postJson(self::URL, $cuerpo);
     }
 
+    public function test_acepta_el_formato_simple_de_firme_studio_con_una_sola_instructora_por_clase(): void
+    {
+        $cuerpo = [
+            'referencia' => 'FIRME-2026-11-24', 'periodo_inicio' => '2026-11-24', 'periodo_fin' => '2026-11-30',
+            'enviado_por' => 'sistema-firme-studio',
+            'clases' => [
+                [
+                    'clase_id' => 'CL-100234', 'dni' => '11111111', 'nombre' => 'Luchita Gómez', 'fecha' => '2026-11-24',
+                    'hora_inicio' => '07:00', 'hora_fin' => '08:00', 'tipo_clase' => 'reformer', 'sede' => 'Miraflores',
+                    'estado' => 'dictada', 'asistentes' => 8,
+                ],
+                [
+                    'clase_id' => 'CL-100235', 'dni' => '11111111', 'nombre' => 'Luchita Gómez', 'fecha' => '2026-11-24',
+                    'hora_inicio' => '18:00', 'hora_fin' => '19:00', 'tipo_clase' => 'mat', 'sede' => 'Miraflores',
+                    'estado' => 'cancelada', 'asistentes' => 0,
+                ],
+            ],
+        ];
+
+        $this->enviar($cuerpo)->assertCreated()
+            ->assertJsonPath('estado', LoteClasesExternas::RECIBIDO)
+            ->assertJsonPath('total_clases', 2)
+            ->assertJsonPath('total_observadas', 0);
+
+        $dictada = ClaseExterna::where('clase_id', 'CL-100234')->firstOrFail();
+        $this->assertSame($this->luchita->id, $dictada->titular_colaborador_id);
+        $this->assertSame($this->luchita->id, $dictada->ejecutor_colaborador_id);
+        $this->assertFalse($dictada->esSuplencia());
+        $this->assertSame(ClaseExterna::CANCELADA_ESTUDIO, ClaseExterna::where('clase_id', 'CL-100235')->firstOrFail()->estado);
+    }
+
+    public function test_en_el_formato_simple_la_titular_va_aparte_cuando_hay_suplencia(): void
+    {
+        $clase = [
+            'clase_id' => 'CL-9', 'dni' => '22222222', 'nombre' => 'Pepita Soto',
+            'dni_titular' => '11111111', 'nombre_titular' => 'Luchita Gómez',
+            'fecha' => '2026-11-10', 'hora_inicio' => '07:00', 'hora_fin' => '08:00', 'estado' => 'dictada',
+        ];
+
+        $this->enviar($this->envio([$clase]))->assertCreated()
+            ->assertJsonPath('clases.0.suplencia', true)
+            ->assertJsonPath('clases.0.estado', 'ok');
+
+        $guardada = ClaseExterna::where('clase_id', 'CL-9')->firstOrFail();
+        $this->assertSame($this->luchita->id, $guardada->titular_colaborador_id, 'La titular es quien viene en dni_titular.');
+        $this->assertSame($this->pepita->id, $guardada->ejecutor_colaborador_id, 'Quien dictó es el dni plano.');
+        $this->assertTrue($guardada->esSuplencia());
+    }
+
+    public function test_el_formato_simple_sin_dni_se_rechaza(): void
+    {
+        $clase = ['clase_id' => 'CL-1', 'nombre' => 'Sin DNI', 'fecha' => '2026-11-10', 'hora_inicio' => '07:00', 'hora_fin' => '08:00', 'estado' => 'dictada'];
+
+        $this->enviar($this->envio([$clase]))->assertStatus(422);
+        $this->assertSame(0, LoteClasesExternas::withoutGlobalScopes()->count());
+    }
+
     public function test_sin_token_o_con_token_invalido_responde_401(): void
     {
         $this->postJson(self::URL, $this->envio([$this->clase()]))->assertStatus(401);

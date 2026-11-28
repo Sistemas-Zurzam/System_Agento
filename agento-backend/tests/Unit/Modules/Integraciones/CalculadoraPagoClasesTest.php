@@ -12,9 +12,9 @@ class CalculadoraPagoClasesTest extends TestCase
 
     private const PEPITA = 2;
 
-    private function clase(string $id, string $estado, ?int $ejecutor, ?string $tarifaTitular): array
+    private function clase(string $id, string $estado, ?int $ejecutor, ?string $tarifaHoraTitular, int $minutos = 60): array
     {
-        return ['clase_id' => $id, 'estado' => $estado, 'ejecutor_id' => $ejecutor, 'tarifa_titular' => $tarifaTitular];
+        return ['clase_id' => $id, 'estado' => $estado, 'ejecutor_id' => $ejecutor, 'tarifa_hora_titular' => $tarifaHoraTitular, 'minutos' => $minutos];
     }
 
     public function test_la_titular_cobra_su_propia_tarifa(): void
@@ -23,6 +23,42 @@ class CalculadoraPagoClasesTest extends TestCase
 
         $this->assertSame('80.00', $r['clases']['A']['monto']);
         $this->assertSame(['clases' => 1, 'bruto' => '80.00'], $r['por_colaborador'][self::LUCHITA]);
+    }
+
+    public function test_el_monto_es_la_tarifa_por_hora_por_la_duracion_de_la_clase(): void
+    {
+        $r = (new CalculadoraPagoClases)->calcular([
+            $this->clase('A', 'dictada', self::LUCHITA, '45.00', 90),
+            $this->clase('B', 'dictada', self::LUCHITA, '45.00', 45),
+            $this->clase('C', 'dictada', self::LUCHITA, '45.00', 60),
+        ]);
+
+        $this->assertSame('67.50', $r['clases']['A']['monto']);
+        $this->assertSame('33.75', $r['clases']['B']['monto']);
+        $this->assertSame('45.00', $r['clases']['C']['monto']);
+        $this->assertSame('45.00', $r['clases']['A']['tarifa'], 'Se guarda la tarifa por hora aplicada');
+        $this->assertSame(['clases' => 3, 'bruto' => '146.25'], $r['por_colaborador'][self::LUCHITA]);
+    }
+
+    public function test_redondea_al_centavo_medio_hacia_arriba(): void
+    {
+        // 45.00 × 50 / 60 = 37.50; 10.01 × 1 / 60 = 0.1668 → 0.17
+        $r = (new CalculadoraPagoClases)->calcular([
+            $this->clase('A', 'dictada', self::LUCHITA, '45.00', 50),
+            $this->clase('B', 'dictada', self::PEPITA, '10.01', 1),
+        ]);
+
+        $this->assertSame('37.50', $r['clases']['A']['monto']);
+        $this->assertSame('0.17', $r['clases']['B']['monto']);
+    }
+
+    public function test_una_clase_sin_duracion_valida_no_se_paga(): void
+    {
+        $r = (new CalculadoraPagoClases)->calcular([$this->clase('A', 'dictada', self::LUCHITA, '45.00', 0)]);
+
+        $this->assertSame('0.00', $r['clases']['A']['monto']);
+        $this->assertSame(CalculadoraPagoClases::MOTIVO_SIN_DURACION, $r['clases']['A']['motivo']);
+        $this->assertSame([], $r['por_colaborador']);
     }
 
     public function test_la_suplente_cobra_la_tarifa_de_la_titular(): void

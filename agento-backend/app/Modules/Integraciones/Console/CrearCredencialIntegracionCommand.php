@@ -4,7 +4,6 @@ namespace App\Modules\Integraciones\Console;
 
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Integraciones\Application\CredencialesIntegracion;
-use App\Modules\Integraciones\Models\CredencialIntegracion;
 use Illuminate\Console\Command;
 
 /**
@@ -20,8 +19,8 @@ class CrearCredencialIntegracionCommand extends Command
     public function handle(CredencialesIntegracion $credenciales): int
     {
         $proveedor = (string) $this->argument('proveedor');
-        if ($proveedor !== CredencialIntegracion::FIRME_STUDIO) {
-            $this->error('Proveedor no soportado. Disponible: '.CredencialIntegracion::FIRME_STUDIO);
+        if (! array_key_exists($proveedor, config('integraciones.proveedores', []))) {
+            $this->error('Proveedor no soportado. Disponibles: '.implode(', ', array_keys(config('integraciones.proveedores', []))));
 
             return self::FAILURE;
         }

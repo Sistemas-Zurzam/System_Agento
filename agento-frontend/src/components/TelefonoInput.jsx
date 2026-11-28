@@ -25,9 +25,9 @@ export default function TelefonoInput({ value, onChange, placeholder, disabled }
   };
 
   return (
-    <div className="flex gap-1">
+    <div className="flex gap-2">
       <Select
-        style={{ width: 88, flex: '0 0 auto' }}
+        style={{ width: 96, flex: '0 0 auto' }}
         popupMatchSelectWidth={220}
         showSearch
         disabled={disabled}

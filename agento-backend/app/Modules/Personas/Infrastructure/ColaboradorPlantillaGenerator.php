@@ -5,6 +5,7 @@ namespace App\Modules\Personas\Infrastructure;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
@@ -46,6 +47,9 @@ class ColaboradorPlantillaGenerator
         // igual que sede/area/horario, contra las empresas que el usuario
         // realmente administra — ver ImportarColaboradoresService.
         'empresa',
+        // Honorarios / pago por clases. Van después de «empresa» (al final) por el mismo motivo: no correr columnas de
+        // plantillas ya en uso. Opcionales al leer: una plantilla antigua sin ellas sigue funcionando.
+        'modo_calculo_honorarios', 'tiene_suspension_renta_4ta',
     ];
 
     /**
@@ -69,7 +73,7 @@ class ColaboradorPlantillaGenerator
      *      mismo criterio de autorización que ImportarColaboradoresService,
      *      así nunca se puede escribir a mano una empresa ajena.
      */
-    public function generar(array $nombresHorarios = [], array $nombresEmpresas = []): Spreadsheet
+    public function generar(array $nombresHorarios = [], array $nombresEmpresas = [], bool $ejemploInstructora = false): Spreadsheet
     {
         $libro = new Spreadsheet;
         $hoja = $libro->getActiveSheet();
@@ -87,8 +91,9 @@ class ColaboradorPlantillaGenerator
             $hoja->getStyle("{$columna}2:{$columna}200")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
         }
 
-        $this->llenarEjemplo($hoja, $nombresHorarios[0] ?? null, $nombresEmpresas[0] ?? null);
+        $this->llenarEjemplo($hoja, $nombresHorarios[0] ?? null, $nombresEmpresas[0] ?? null, $ejemploInstructora);
         $this->agregarValidaciones($hoja);
+        $this->agregarHojaInstrucciones($libro);
         $this->agregarListasDinamicas($libro, $hoja, $nombresHorarios, $nombresEmpresas);
 
         foreach (array_keys(self::ENCABEZADOS) as $indice) {
@@ -117,7 +122,7 @@ class ColaboradorPlantillaGenerator
         return $letras;
     }
 
-    private function llenarEjemplo(Worksheet $hoja, ?string $nombreHorarioReal, ?string $nombreEmpresaReal): void
+    private function llenarEjemplo(Worksheet $hoja, ?string $nombreHorarioReal, ?string $nombreEmpresaReal, bool $ejemploInstructora = false): void
     {
         $ejemplo = [
             'sede' => 'Sede Principal',
@@ -161,7 +166,26 @@ class ColaboradorPlantillaGenerator
             'dias_descanso_rotativo_por_semana' => '',
             'es_trabajador_confianza' => 'No',
             'empresa' => $nombreEmpresaReal ?? 'Empresa Ejemplo S.A.C.',
+            'modo_calculo_honorarios' => '',
+            'tiene_suspension_renta_4ta' => '',
         ];
+
+        // Empresa con pago por clases (Firme Studio): el ejemplo es una instructora por hora, sin horario.
+        if ($ejemploInstructora) {
+            $ejemplo = array_merge($ejemplo, [
+                'horario' => '',
+                'cargo' => 'Instructora',
+                'tipo_contrato' => 'locacion_servicios',
+                'tipo_trabajador' => 'locador',
+                'regimen_laboral' => 'Locacion de Servicios',
+                'salario' => '45',
+                'sistema_previsional' => '',
+                'contabilizar_tardanzas' => 'No',
+                'contabilizar_faltas' => 'No',
+                'contabilizar_horas_extra' => 'No',
+                'modo_calculo_honorarios' => 'por_hora',
+            ]);
+        }
 
         foreach (self::ENCABEZADOS as $indice => $campo) {
             $columna = $this->columna($indice);
@@ -193,12 +217,67 @@ class ColaboradorPlantillaGenerator
             'tipo_cuenta' => 'ahorro,corriente',
             'moneda_cuenta' => 'PEN,USD',
             'es_trabajador_confianza' => 'Sí,No',
+            'modo_calculo_honorarios' => 'mensual_con_faltas,por_dias_presentes,por_hora',
+            'tiene_suspension_renta_4ta' => 'Sí,No',
         ];
 
         foreach ($listas as $campo => $opciones) {
             $columna = $this->columna($this->indiceDe($campo));
             $this->listaDesplegable($hoja, "{$columna}2:{$columna}200", $opciones);
         }
+    }
+
+    /**
+     * Hoja «Instrucciones»: cómo llenar la plantilla y qué completar según el tipo de colaborador. Los ejemplos por
+     * tipo viven aquí y NO en «Colaboradores», para que nadie importe sin querer una fila de ejemplo. El lector solo
+     * mira la hoja activa («Colaboradores»), así que esta hoja no afecta la importación.
+     */
+    private function agregarHojaInstrucciones(Spreadsheet $libro): void
+    {
+        $hoja = $libro->createSheet();
+        $hoja->setTitle('Instrucciones');
+
+        $filas = [
+            ['Cómo llenar la hoja «Colaboradores»'],
+            ['• Una fila por colaborador. BORRA la fila de ejemplo antes de importar: si la dejas, se intentará crear ese colaborador.'],
+            ['• Las columnas con lista desplegable solo aceptan los valores de la lista.'],
+            ['• La columna «empresa» decide a qué empresa pertenece cada fila (un archivo puede traer varias empresas del grupo).'],
+            ['• Fechas en formato AAAA-MM-DD (por ejemplo 2026-01-31). Documentos, cuentas y CCI como texto.'],
+            ['• El importador solo crea colaboradores nuevos: si el documento ya existe en esa empresa, la fila queda con error.'],
+            [''],
+            ['Qué completar según el tipo de colaborador'],
+            ['Columna', 'Planilla', 'Locador (recibo por honorarios)', 'Instructora por hora (pago por clases)'],
+            ['tipo_contrato', 'indefinido, plazo_fijo o practicas', 'locacion_servicios', 'locacion_servicios'],
+            ['tipo_trabajador', 'trabajador o practicante', 'locador', 'locador'],
+            ['regimen_laboral', 'General, Micro Empresa o Pequeña Empresa', 'Locacion de Servicios', 'Locacion de Servicios'],
+            ['periodicidad_pago', 'mensual', 'mensual, quincenal o semanal', 'mensual (obligatorio)'],
+            ['modo_calculo_honorarios', '(vacío)', 'mensual_con_faltas o por_dias_presentes', 'por_hora'],
+            ['horario', 'Obligatorio (salvo trabajador de confianza)', 'Obligatorio', '(vacío: no lleva horario)'],
+            ['salario', 'Sueldo mensual', 'Honorario', 'Tarifa por hora (por ejemplo 45)'],
+            ['sistema_previsional', 'onp o la clave de una AFP', '(vacío: no aplica)', '(vacío: no aplica)'],
+            ['asignacion_familiar', 'Monto si corresponde', '(vacío)', '(vacío)'],
+            ['cts_cuenta', 'Cuenta o entidad de CTS', '(vacío)', '(vacío)'],
+            ['tiene_suspension_renta_4ta', '(vacío)', 'Sí si presentó suspensión de retenciones de 4ta', 'Sí si presentó suspensión de retenciones de 4ta'],
+            ['banco, numero_cuenta, tipo_cuenta, cci', 'Opcional', 'Necesarios para pagarle', 'Necesarios: de ahí sale el TXT bancario'],
+            [''],
+            ['• «por_hora» solo se acepta en empresas con «Pago por clases habilitado» (Configuraciones → Empresas), para locadores y con periodicidad mensual.'],
+            ['• Una instructora «por hora» se paga en el ciclo mensual: el monto sale de las clases dictadas en el mes que informa el sistema externo (tarifa por hora × duración).'],
+        ];
+
+        foreach ($filas as $indice => $fila) {
+            foreach ($fila as $posicion => $valor) {
+                $hoja->setCellValueExplicit($this->columna($posicion).($indice + 1), $valor, DataType::TYPE_STRING);
+            }
+        }
+
+        $hoja->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $hoja->getStyle('A8')->getFont()->setBold(true)->setSize(13);
+        $hoja->getStyle('A9:D9')->getFont()->setBold(true);
+        $hoja->getColumnDimension('A')->setWidth(38);
+        foreach (['B', 'C', 'D'] as $columna) {
+            $hoja->getColumnDimension($columna)->setWidth(46);
+        }
+        $hoja->getStyle('A9:D20')->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
     }
 
     private function indiceDe(string $campo): int
@@ -266,7 +345,7 @@ class ColaboradorPlantillaGenerator
             foreach ($nombresEmpresas as $indice => $nombre) {
                 $hojaListas->setCellValueExplicit('B'.($indice + 1), $nombre, DataType::TYPE_STRING);
             }
-            $columnaEmpresa = $this->columna(count(self::ENCABEZADOS) - 1);
+            $columnaEmpresa = $this->columna($this->indiceDe('empresa'));
             $this->aplicarListaDesdeRango($hojaPrincipal, $columnaEmpresa, 'Listas!$B$1:$B$'.count($nombresEmpresas));
         }
     }

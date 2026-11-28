@@ -66,7 +66,9 @@ class RecibirClasesExternas
 
             $clases = collect($datos['clases']);
             $colaboradores = $this->colaboradoresPorDni($empresaId, $clases);
+            // Un lote anulado ya no cuenta: sus clases pueden volver a enviarse en otro lote.
             $enOtrosLotes = ClaseExterna::where('lote_id', '!=', $lote->id)
+                ->whereHas('lote', fn ($q) => $q->where('estado', '!=', LoteClasesExternas::ANULADO))
                 ->whereIn('clase_id', $clases->pluck('clase_id')->all())
                 ->pluck('clase_id')
                 ->flip();
@@ -143,6 +145,9 @@ class RecibirClasesExternas
         }
         if ($clase['fecha'] < $lote->periodo_inicio->toDateString() || $clase['fecha'] > $lote->periodo_fin->toDateString()) {
             return 'La fecha de la clase está fuera del periodo del lote.';
+        }
+        if ($clase['hora_fin'] <= $clase['hora_inicio']) {
+            return 'La hora de fin debe ser posterior a la hora de inicio.';
         }
         if (! $titular) {
             return 'El DNI de la instructora titular no corresponde a ningún colaborador.';

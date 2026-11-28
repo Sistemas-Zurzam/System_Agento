@@ -1,0 +1,411 @@
+<?php
+
+namespace Tests\Feature\Modules\Integraciones;
+
+use App\Models\User;
+use App\Modules\Configuracion\Models\Empresa;
+use App\Modules\Configuracion\Models\ParametroLaboralDefinicion;
+use App\Modules\Configuracion\Models\ParametroLaboralValor;
+use App\Modules\Configuracion\Models\Permission;
+use App\Modules\Configuracion\Models\Role;
+use App\Modules\Integraciones\Application\CredencialesIntegracion;
+use App\Modules\Integraciones\Models\ClaseExterna;
+use App\Modules\Integraciones\Models\CredencialIntegracion;
+use App\Modules\Integraciones\Models\LoteClasesExternas;
+use App\Modules\Nominas\Application\CalcularReciboHonorarios;
+use App\Modules\Personas\Models\Colaborador;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Tests\Concerns\CreaColaboradorDePrueba;
+use Tests\TestCase;
+use Tymon\JWTAuth\Facades\JWTAuth;
+
+/**
+ * Clases dictadas (Firme Studio) pagadas desde el ciclo mensual de Nóminas: la tarifa por hora es el salario de la
+ * remuneración «Por hora» de la instructora titular; el honorario del período es la suma de lo que valen las clases que
+ * dictó (tarifa de la titular × duración). El panel de clases solo revisa lotes: no paga.
+ */
+class ClasesDictadasEnCicloTest extends TestCase
+{
+    use CreaColaboradorDePrueba, RefreshDatabase;
+
+    private Empresa $empresa;
+
+    private string $token;
+
+    private Colaborador $luchita;
+
+    private Colaborador $pepita;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+        $this->empresa = Empresa::firstOrFail();
+        $this->empresa->update(['pago_por_clases_habilitado' => true]);
+        $this->token = app(CredencialesIntegracion::class)->crear($this->empresa->id, CredencialIntegracion::FIRME_STUDIO, 'Firme')['token'];
+
+        $this->luchita = $this->instructora('11111111', 'Luchita');
+        $this->pepita = $this->instructora('22222222', 'Pepita');
+
+        foreach (['renta_4ta_tasa' => 8, 'renta_4ta_umbral' => 1500] as $clave => $valor) {
+            ParametroLaboralValor::create([
+                'empresa_id' => $this->empresa->id,
+                'definicion_id' => ParametroLaboralDefinicion::where('clave', $clave)->value('id'),
+                'regimen_laboral' => 'Locacion de Servicios',
+                'vigencia_desde' => '2026-01-01',
+                'valor' => $valor,
+                'motivo' => 'Configuración de prueba',
+            ]);
+        }
+    }
+
+    private function instructora(string $dni, string $nombre): Colaborador
+    {
+        $c = $this->crearColaborador($this->empresa, [
+            'nombres' => $nombre, 'apellido_paterno' => 'Prueba', 'apellido_materno' => 'Firme', 'numero_documento' => $dni,
+            'cargo' => 'Instructora', 'tipo_contrato' => 'locacion_servicios', 'regimen_laboral' => 'Locacion de Servicios',
+            'tipo_trabajador' => 'locador',
+        ]);
+        $c->remuneraciones()->update(['salario' => 0, 'periodicidad_pago' => 'mensual']);
+
+        return $c;
+    }
+
+    private function headers(): array
+    {
+        $usuario = User::where('username', 'test.user')->firstOrFail();
+        $usuario->update(['empresa_id' => $this->empresa->id]);
+
+        return ['Authorization' => 'Bearer '.JWTAuth::fromUser($usuario)];
+    }
+
+    /** Usuario común de la empresa (NO administrador global) con todos los permisos: ejercita el aislamiento por empresa. */
+    private function headersUsuarioComun(): array
+    {
+        $rol = Role::create(['clave' => 'prueba_clases', 'nombre' => 'Prueba clases']);
+        $rol->permissions()->sync(Permission::query()->pluck('id'));
+        $usuario = User::factory()->create(['empresa_id' => $this->empresa->id, 'activo' => true, 'token_version' => 0]);
+        $usuario->empresas()->updateExistingPivot($this->empresa->id, ['role_id' => $rol->id]);
+        $usuario->refresh();
+        $this->assertFalse($usuario->esAdministradorGlobal());
+
+        JWTAuth::unsetToken();
+        app('tymon.jwt')->unsetToken();
+        Auth::forgetGuards();
+
+        return ['Authorization' => 'Bearer '.JWTAuth::fromUser($usuario)];
+    }
+
+    /**
+     * Tarifa por hora de la instructora: es el «salario» de su remuneración en modo «por_hora». La primera tarifa
+     * ajusta la remuneración inicial (para que sea la vigente desde el ingreso); las siguientes agregan una fila
+     * de historial con su vigencia, conservando la periodicidad de la última.
+     */
+    private function tarifa(Colaborador $c, string $monto, string $desde = '2026-01-01'): void
+    {
+        $actual = $c->remuneraciones()->orderByDesc('vigencia_desde')->orderByDesc('id')->firstOrFail();
+
+        if ($actual->modo_calculo_honorarios !== 'por_hora') {
+            $actual->update(['salario' => $monto, 'modo_calculo_honorarios' => 'por_hora']);
+
+            return;
+        }
+
+        $c->remuneraciones()->create([
+            'salario' => $monto, 'moneda_salario' => 'PEN', 'periodicidad_pago' => $actual->periodicidad_pago,
+            'modo_calculo_honorarios' => 'por_hora', 'vigencia_desde' => $desde,
+        ]);
+    }
+
+    private function clase(string $id, string $titular, string $dicto, string $estado = 'dictada', string $fecha = '2026-11-10'): array
+    {
+        $dni = ['luchita' => '11111111', 'pepita' => '22222222'];
+        $clase = [
+            'clase_id' => $id, 'fecha' => $fecha, 'hora_inicio' => '07:00', 'hora_fin' => '08:00', 'estado' => $estado,
+            'instructora_titular' => ['dni' => $dni[$titular], 'nombre' => ucfirst($titular)],
+        ];
+        if ($estado === 'dictada') {
+            $clase['instructora_que_dicto'] = ['dni' => $dni[$dicto], 'nombre' => ucfirst($dicto)];
+        }
+
+        return $clase;
+    }
+
+    private function recibir(array $clases, string $referencia = 'FIRME-2026-11', string $inicio = '2026-11-01', string $fin = '2026-11-30'): LoteClasesExternas
+    {
+        $this->withHeaders(['X-Api-Key' => $this->token])->postJson('/api/integraciones/firme-studio/clases', [
+            'referencia' => $referencia, 'periodo_inicio' => $inicio, 'periodo_fin' => $fin, 'clases' => $clases,
+        ])->assertSuccessful();
+
+        return LoteClasesExternas::where('referencia', $referencia)->firstOrFail();
+    }
+
+    private function loteBasico(): LoteClasesExternas
+    {
+        $this->tarifa($this->luchita, '80.00');
+        $this->tarifa($this->pepita, '60.00');
+
+        return $this->recibir([
+            $this->clase('CL-1', 'luchita', 'pepita'),   // suplencia: Pepita cobra 80 (tarifa de la titular)
+            $this->clase('CL-2', 'pepita', 'pepita'),    // propia: 60
+            $this->clase('CL-3', 'luchita', 'luchita', 'cancelada_estudio'),
+        ]);
+    }
+
+    /** Recibo por honorarios del ciclo de noviembre de 2026. */
+    private function recibo(Colaborador $c): array
+    {
+        return app(CalcularReciboHonorarios::class)->calcular($c->fresh('empresa'), '2026-11-01', '2026-11-30', '2026-11-27');
+    }
+
+    private function linea(array $lineas, string $codigo): ?array
+    {
+        return collect($lineas)->firstWhere('codigo', $codigo);
+    }
+
+    // ----- Ciclo mensual de Nóminas -----
+
+    public function test_el_recibo_de_la_instructora_suma_las_clases_dictadas_con_la_tarifa_de_la_titular(): void
+    {
+        $this->loteBasico();
+
+        $recibo = $this->recibo($this->pepita);
+
+        $honorario = $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO');
+        $this->assertEquals(140.0, $honorario['monto']);   // 80 (suplencia a tarifa de Luchita) + 60 (propia)
+        $this->assertStringContainsString('2 clase(s)', $honorario['formula_texto']);
+        $this->assertEquals(0.0, $this->linea($recibo['egresos'], 'RETENCION_RENTA_4TA')['monto']);
+        $this->assertEquals(140.0, $recibo['neto_a_pagar']);
+        $this->assertSame('recibos-honorarios-v4-por-hora', $recibo['snapshot_reglas_version']);
+    }
+
+    public function test_quien_titular_no_dicto_ninguna_clase_cobra_cero(): void
+    {
+        $this->loteBasico();
+
+        $this->assertEquals(0.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_el_monto_depende_de_la_duracion_de_cada_clase(): void
+    {
+        $this->tarifa($this->luchita, '45.00');
+        $larga = $this->clase('CL-1', 'luchita', 'luchita');
+        $larga['hora_fin'] = '08:30';
+        $this->recibir([$larga]);
+
+        $this->assertEquals(67.5, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_usa_la_tarifa_vigente_a_la_fecha_de_cada_clase(): void
+    {
+        $this->tarifa($this->luchita, '80.00', '2026-01-01');
+        $this->tarifa($this->luchita, '95.00', '2026-11-15');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita', 'dictada', '2026-11-10'),  // 80
+            $this->clase('CL-2', 'luchita', 'luchita', 'dictada', '2026-11-20'),  // 95
+        ]);
+
+        $this->assertEquals(175.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_retiene_4ta_en_el_ciclo_cuando_el_honorario_supera_el_umbral(): void
+    {
+        $this->tarifa($this->pepita, '800.00');
+        $this->recibir([$this->clase('CL-1', 'pepita', 'pepita'), $this->clase('CL-2', 'pepita', 'pepita')]);
+
+        $recibo = $this->recibo($this->pepita);
+
+        $this->assertEquals(1600.0, $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO')['monto']);
+        $this->assertEquals(128.0, $this->linea($recibo['egresos'], 'RETENCION_RENTA_4TA')['monto']);
+        $this->assertEquals(1472.0, $recibo['neto_a_pagar']);
+    }
+
+    public function test_no_retiene_con_suspension_de_retenciones(): void
+    {
+        $this->pepita->update(['tiene_suspension_renta_4ta' => true]);
+        $this->tarifa($this->pepita, '800.00');
+        $this->recibir([$this->clase('CL-1', 'pepita', 'pepita'), $this->clase('CL-2', 'pepita', 'pepita')]);
+
+        $recibo = $this->recibo($this->pepita);
+
+        $this->assertEquals(0.0, $this->linea($recibo['egresos'], 'RETENCION_RENTA_4TA')['monto']);
+        $this->assertEquals(1600.0, $recibo['neto_a_pagar']);
+    }
+
+    public function test_solo_cuentan_las_clases_del_periodo(): void
+    {
+        $this->tarifa($this->pepita, '60.00');
+        $this->recibir([
+            $this->clase('CL-1', 'pepita', 'pepita', 'dictada', '2026-10-28'),   // octubre
+            $this->clase('CL-2', 'pepita', 'pepita', 'dictada', '2026-11-10'),   // noviembre
+        ], 'FIRME-MIXTO', '2026-10-25', '2026-11-30');
+
+        $this->assertEquals(60.0, $this->linea($this->recibo($this->pepita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_un_lote_anulado_no_se_paga_y_sus_clases_pueden_reenviarse(): void
+    {
+        $lote = $this->loteBasico();
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/anular", ['motivo' => 'Enviado por error'], $this->headers())->assertOk();
+
+        $this->assertEquals(0.0, $this->linea($this->recibo($this->pepita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+
+        // Las mismas clases en otro lote ya no se marcan como «enviada en otro lote».
+        $nuevo = $this->recibir([$this->clase('CL-2', 'pepita', 'pepita')], 'FIRME-REENVIO');
+        $this->assertNull(ClaseExterna::where('lote_id', $nuevo->id)->firstOrFail()->observacion);
+        $this->assertEquals(60.0, $this->linea($this->recibo($this->pepita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_una_clase_enviada_en_dos_lotes_vigentes_se_paga_una_sola_vez(): void
+    {
+        $this->tarifa($this->pepita, '60.00');
+        $this->recibir([$this->clase('CL-2', 'pepita', 'pepita')], 'FIRME-A');
+        $this->recibir([$this->clase('CL-2', 'pepita', 'pepita')], 'FIRME-B');
+
+        $this->assertEquals(60.0, $this->linea($this->recibo($this->pepita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_las_clases_cuya_titular_no_tiene_tarifa_por_hora_no_se_pagan_y_se_avisa(): void
+    {
+        $this->tarifa($this->pepita, '60.00');   // Luchita (titular) SIN tarifa por hora
+        $this->recibir([$this->clase('CL-1', 'luchita', 'pepita'), $this->clase('CL-2', 'pepita', 'pepita')]);
+
+        $recibo = $this->recibo($this->pepita);
+
+        $this->assertEquals(60.0, $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO')['monto']);
+        $this->assertStringContainsString('1 clase(s)', implode(' ', $recibo['alertas']));
+    }
+
+    public function test_por_hora_no_genera_descuentos_ni_horas_extra_sobre_la_tarifa(): void
+    {
+        $this->loteBasico();
+
+        $recibo = $this->recibo($this->pepita);
+
+        foreach (['HE_25', 'HE_35', 'HE_100'] as $codigo) {
+            $this->assertNull($this->linea($recibo['ingresos'], $codigo));
+        }
+        $this->assertNull($this->linea($recibo['egresos'], 'DESCUENTO_FALTA'));
+        $this->assertNull($this->linea($recibo['egresos'], 'DESCUENTO_TARDANZA'));
+    }
+
+    public function test_un_locador_normal_no_cambia_con_la_integracion(): void
+    {
+        $locador = $this->instructora('33333333', 'Locador');
+        $locador->remuneraciones()->update(['salario' => 2000, 'periodicidad_pago' => 'mensual']);
+
+        $recibo = $this->recibo($locador);
+
+        $this->assertEquals(2000.0, $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO')['monto']);
+        $this->assertSame('recibos-honorarios-v2-asistencia-configurable', $recibo['snapshot_reglas_version']);
+    }
+
+    // ----- Reglas de la ficha del colaborador -----
+
+    public function test_por_hora_solo_se_acepta_para_locadores_de_empresas_habilitadas_con_periodicidad_mensual(): void
+    {
+        $h = $this->headers();
+        $url = "/api/colaboradores/{$this->luchita->id}/remuneracion";
+        $cuerpo = ['salario' => 45, 'moneda_salario' => 'PEN', 'periodicidad_pago' => 'mensual', 'modo_calculo_honorarios' => 'por_hora', 'vigencia_desde' => '2026-11-01'];
+
+        $this->putJson($url, $cuerpo, $h)->assertOk();
+
+        $this->putJson($url, [...$cuerpo, 'periodicidad_pago' => 'semanal'], $h)->assertStatus(422)->assertJsonValidationErrors('periodicidad_pago');
+
+        $this->empresa->update(['pago_por_clases_habilitado' => false]);
+        $this->putJson($url, [...$cuerpo, 'salario' => 50], $h)->assertStatus(422)->assertJsonValidationErrors('modo_calculo_honorarios');
+    }
+
+    // ----- Panel de lotes (solo revisión) -----
+
+    public function test_el_panel_calcula_montos_estimados_pero_no_paga(): void
+    {
+        $lote = $this->loteBasico();
+
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $this->headers())->assertOk()
+            ->assertJsonPath('data.estado', 'recibido')
+            ->assertJsonPath('data.total_estimado', 140);
+
+        $suplida = ClaseExterna::where('clase_id', 'CL-1')->firstOrFail();
+        $this->assertSame('80.00', $suplida->monto);
+        $this->assertSame('80.00', $suplida->tarifa_aplicada);
+        $this->assertSame('0.00', ClaseExterna::where('clase_id', 'CL-3')->firstOrFail()->monto);
+    }
+
+    public function test_el_panel_marca_observada_una_clase_sin_tarifa_y_la_corrige_al_cargarla(): void
+    {
+        $this->tarifa($this->pepita, '60.00');   // Luchita (titular) SIN tarifa
+        $lote = $this->recibir([$this->clase('CL-1', 'luchita', 'pepita'), $this->clase('CL-2', 'pepita', 'pepita')]);
+        $h = $this->headers();
+
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $h)->assertOk()->assertJsonPath('data.estado', 'observado');
+        $this->assertStringContainsString('tarifa por hora', ClaseExterna::where('clase_id', 'CL-1')->firstOrFail()->observacion);
+
+        $this->tarifa($this->luchita, '80.00');
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $h)->assertOk()->assertJsonPath('data.estado', 'recibido');
+        $this->assertNull(ClaseExterna::where('clase_id', 'CL-1')->firstOrFail()->observacion);
+    }
+
+    public function test_un_lote_anulado_no_se_recalcula_ni_se_reactiva(): void
+    {
+        $lote = $this->loteBasico();
+        $h = $this->headers();
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/anular", [], $h)->assertStatus(422);
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/anular", ['motivo' => 'Enviado por error'], $h)
+            ->assertOk()->assertJsonPath('data.estado', 'anulado');
+
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $h)->assertStatus(422);
+        $this->assertSame('anulado', $lote->fresh()->estado);
+    }
+
+    public function test_el_panel_ya_no_tiene_acciones_de_pago(): void
+    {
+        $lote = $this->loteBasico();
+
+        foreach (['aprobar', 'pagar', 'bbva-netcash/exportar'] as $accion) {
+            $this->postJson("/api/clases-externas/lotes/{$lote->id}/{$accion}", [], $this->headers())->assertStatus(404);
+        }
+        $this->getJson('/api/clases-externas/tarifas', $this->headers())->assertStatus(404);
+    }
+
+    public function test_el_listado_y_el_detalle_muestran_las_clases(): void
+    {
+        $lote = $this->loteBasico();
+        $h = $this->headers();
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $h)->assertOk();
+
+        $this->getJson('/api/clases-externas/lotes', $h)->assertOk()->assertJsonPath('data.0.referencia', 'FIRME-2026-11');
+        $this->getJson("/api/clases-externas/lotes/{$lote->id}", $h)->assertOk()
+            ->assertJsonCount(3, 'data.clases')
+            ->assertJsonPath('data.clases.0.suplencia', true);
+    }
+
+    public function test_un_lote_de_otra_empresa_no_es_accesible_ni_aparece_en_el_listado(): void
+    {
+        $otra = Empresa::factory()->create();
+        $ajeno = LoteClasesExternas::withoutGlobalScopes()->create([
+            'empresa_id' => $otra->id, 'proveedor' => 'firme_studio', 'referencia' => 'AJENO',
+            'periodo_inicio' => '2026-11-01', 'periodo_fin' => '2026-11-30',
+        ]);
+        $propio = $this->loteBasico();
+        $h = $this->headersUsuarioComun();
+
+        $estado = $this->getJson("/api/clases-externas/lotes/{$ajeno->id}", $h)->getStatusCode();
+        $this->assertContains($estado, [403, 404], "ver lote ajeno → {$estado}");
+        foreach (['calcular', 'anular'] as $accion) {
+            $estado = $this->postJson("/api/clases-externas/lotes/{$ajeno->id}/{$accion}", ['motivo' => 'x'], $h)->getStatusCode();
+            $this->assertContains($estado, [403, 404], "{$accion} lote ajeno → {$estado}");
+        }
+
+        $this->getJson('/api/clases-externas/lotes', $h)->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $propio->id);
+    }
+
+    public function test_el_usuario_y_la_empresa_exponen_si_el_pago_por_clases_esta_habilitado(): void
+    {
+        $this->getJson('/api/me', $this->headers())->assertOk()->assertJsonPath('data.empresa.pago_por_clases_habilitado', true);
+    }
+}

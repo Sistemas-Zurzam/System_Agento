@@ -41,6 +41,8 @@ export const PERIODICIDAD_OPTIONS = [
 export const MODO_CALCULO_HONORARIOS_OPTIONS = [
   { value: 'mensual_con_faltas', label: 'Mensual con descuento por faltas' },
   { value: 'por_dias_presentes', label: 'Pago por días presentes' },
+  // Solo para empresas con «Pago por clases» (instructoras): el salario es la tarifa por hora.
+  { value: 'por_hora', label: 'Por hora' },
 ];
 
 export const MODALIDAD_TRABAJO_OPTIONS = [

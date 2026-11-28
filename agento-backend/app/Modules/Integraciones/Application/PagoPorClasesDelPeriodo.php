@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Modules\Integraciones\Application;
+
+use App\Modules\Configuracion\Support\EmpresaContext;
+use App\Modules\Integraciones\Domain\CalculadoraPagoClases;
+use App\Modules\Integraciones\Models\ClaseExterna;
+use App\Modules\Integraciones\Models\LoteClasesExternas;
+use App\Modules\Personas\Models\Colaborador;
+
+/**
+ * Lo que se le paga a una instructora por las clases que DICTÓ dentro de un período. Es el punto de entrada que usa el
+ * ciclo mensual de Nóminas (CalcularReciboHonorarios) cuando la remuneración de la instructora está en modo «por_hora»:
+ * Nóminas depende de este contrato; Integraciones no depende de Nóminas.
+ *
+ * Cuentan solo las clases dictadas en el período por esa persona, de lotes no anulados y sin observaciones (una clase
+ * observada por DNI desconocido, duplicada o fuera de periodo no se paga). Se recalcula en cada llamada con las tarifas
+ * vigentes: no depende de montos guardados.
+ */
+class PagoPorClasesDelPeriodo
+{
+    public function __construct(private readonly ValorizarClases $valorizar) {}
+
+    /**
+     * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int}
+     */
+    public function ejecutar(Colaborador $colaborador, string $fechaInicio, string $fechaFin): array
+    {
+        return EmpresaContext::como($colaborador->empresa_id, function () use ($colaborador, $fechaInicio, $fechaFin): array {
+            $clases = ClaseExterna::where('ejecutor_colaborador_id', $colaborador->id)
+                ->where('estado', ClaseExterna::DICTADA)
+                ->whereBetween('fecha', [$fechaInicio, $fechaFin])
+                ->where(fn ($q) => $q->whereNull('observacion')->orWhere('observacion', CalculadoraPagoClases::MOTIVO_SIN_TARIFA))
+                ->whereHas('lote', fn ($q) => $q->where('estado', '!=', LoteClasesExternas::ANULADO))
+                ->orderBy('fecha')->orderBy('hora_inicio')
+                ->get();
+
+            $calculo = $this->valorizar->ejecutar($clases, $colaborador->empresa_id);
+
+            $minutos = 0;
+            $tarifas = [];
+            $sinTarifa = 0;
+            foreach ($clases as $clase) {
+                $fila = $calculo['clases'][$clase->clase_id];
+                if ($fila['motivo'] === CalculadoraPagoClases::MOTIVO_SIN_TARIFA) {
+                    $sinTarifa++;
+
+                    continue;
+                }
+                if ($fila['tarifa'] === null) {
+                    continue;
+                }
+                $minutos += (int) round((strtotime((string) $clase->hora_fin) - strtotime((string) $clase->hora_inicio)) / 60);
+                $tarifas[$fila['tarifa']] = true;
+            }
+
+            $acumulado = $calculo['por_colaborador'][$colaborador->id] ?? ['clases' => 0, 'bruto' => '0.00'];
+
+            return [
+                'monto' => $acumulado['bruto'],
+                'clases' => $acumulado['clases'],
+                'minutos' => $minutos,
+                'tarifas' => array_map('strval', array_keys($tarifas)),
+                'sin_tarifa' => $sinTarifa,
+            ];
+        });
+    }
+}
