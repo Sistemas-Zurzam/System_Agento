@@ -144,3 +144,10 @@ Endpoints del panel (JWT): `GET /api/clases-externas/lotes`, `GET /api/clases-ex
 - La retención se calcula sobre el honorario total del ciclo de la instructora (las clases de todos sus lotes del mes), como cualquier recibo por honorarios.
 - Confirmar con Firme Studio el contrato de suplencias: `dni_titular` solo viaja cuando otra persona dictó la clase (ver «Formato simple»).
 - Las tablas `tarifas_clase` y `clases_externas_pagos` (y los modelos `TarifaClase`, `PagoClasesExternas`) quedan sin uso desde esta integración; no se borran para no tocar datos ni migraciones ya aplicadas.
+
+## Reglas de pago por clase (actualización)
+
+- **Hora completa.** Cada clase se paga como mínimo una hora completa a la tarifa por hora de la titular: una clase de 55 minutos (06:00 a 06:55) vale la tarifa entera. Una clase de más de una hora se paga por su duración.
+- **Llegada tarde.** Si el envío trae `hora_llegada` (HH:mm) y es posterior a `hora_inicio`, se descuenta el 20% de esa clase. No hay tolerancia. Sin `hora_llegada` no se descuenta.
+- **Estados.** Se pagan solo las clases `dictada`. `falta`, `programada`, `cancelada` y `sin_confirmar` no se pagan; una clase `sin_confirmar` se paga cuando se reenvía como `dictada`.
+- **Suplencias.** Si una clase llega en dos filas con el mismo `clase_id` (la titular con `falta` y quien la dictó con `dictada`), Agento las une en una sola clase: se paga una vez a quien la dictó con la tarifa de la titular. Dos filas `dictada` con el mismo `clase_id` se rechazan.

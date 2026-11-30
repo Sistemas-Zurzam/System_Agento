@@ -181,6 +181,32 @@ class ClasesDictadasEnCicloTest extends TestCase
         $this->assertSame('recibos-honorarios-v4-por-hora', $recibo['snapshot_reglas_version']);
     }
 
+    public function test_una_clase_de_55_minutos_paga_la_hora_completa_y_llegar_tarde_descuenta_el_20(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $puntual = array_replace($this->clase('CL-1', 'luchita', 'luchita'), ['hora_inicio' => '07:00', 'hora_fin' => '07:55', 'hora_llegada' => '06:55']);
+        $tarde = array_replace($this->clase('CL-2', 'luchita', 'luchita'), ['hora_inicio' => '08:00', 'hora_fin' => '08:55', 'hora_llegada' => '08:10']);
+        $sinLlegada = array_replace($this->clase('CL-3', 'luchita', 'luchita'), ['hora_inicio' => '09:00', 'hora_fin' => '09:55']);
+        $this->recibir([$puntual, $tarde, $sinLlegada]);
+
+        $recibo = $this->recibo($this->luchita);
+
+        // 60 (puntual, hora completa) + 48 (60 − 20%) + 60 (sin hora de llegada: no se descuenta)
+        $honorario = $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO');
+        $this->assertEquals(168.0, $honorario['monto']);
+        $this->assertStringContainsString('1 clase(s) con llegada tarde', $honorario['formula_texto']);
+        $this->assertStringContainsString('12.00', $honorario['formula_texto']);
+    }
+
+    public function test_las_clases_sin_confirmar_no_se_pagan(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $sinConfirmar = array_replace($this->clase('CL-1', 'luchita', 'luchita', 'sin_confirmar'), []);
+        $this->recibir([$sinConfirmar, $this->clase('CL-2', 'luchita', 'luchita')]);
+
+        $this->assertEquals(60.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
     public function test_quien_titular_no_dicto_ninguna_clase_cobra_cero(): void
     {
         $this->loteBasico();

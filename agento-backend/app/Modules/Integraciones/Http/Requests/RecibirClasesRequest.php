@@ -135,6 +135,7 @@ class RecibirClasesRequest extends FormRequest
             'clases.*.fecha' => ['required', 'date_format:Y-m-d'],
             'clases.*.hora_inicio' => ['required', 'date_format:H:i'],
             'clases.*.hora_fin' => ['required', 'date_format:H:i'],
+            'clases.*.hora_llegada' => ['nullable', 'date_format:H:i'],
             'clases.*.tipo_clase' => ['nullable', 'string', 'max:60'],
             'clases.*.sede' => ['nullable', 'string', 'max:100'],
             'clases.*.estado' => ['required', Rule::in(ClaseExterna::ESTADOS)],

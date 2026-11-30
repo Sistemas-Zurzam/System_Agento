@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'lote_id', 'empresa_id', 'clase_id', 'fecha', 'hora_inicio', 'hora_fin', 'tipo_clase', 'sede', 'estado',
     'motivo_suplencia', 'titular_dni', 'titular_nombre', 'titular_colaborador_id',
-    'ejecutor_dni', 'ejecutor_nombre', 'ejecutor_colaborador_id', 'observacion', 'tarifa_aplicada', 'monto',
+    'ejecutor_dni', 'ejecutor_nombre', 'ejecutor_colaborador_id', 'observacion', 'tarifa_aplicada', 'monto', 'hora_llegada',
 ])]
 class ClaseExterna extends Model
 {

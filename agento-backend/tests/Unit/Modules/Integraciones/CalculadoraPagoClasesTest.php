@@ -17,6 +17,31 @@ class CalculadoraPagoClasesTest extends TestCase
         return ['clase_id' => $id, 'estado' => $estado, 'ejecutor_id' => $ejecutor, 'tarifa_hora_titular' => $tarifaHoraTitular, 'minutos' => $minutos];
     }
 
+    public function test_llegar_tarde_descuenta_el_20_por_ciento_de_esa_clase(): void
+    {
+        $r = (new CalculadoraPagoClases)->calcular([
+            array_merge($this->clase('A', 'dictada', self::LUCHITA, '37.50'), ['tarde' => true]),
+            $this->clase('B', 'dictada', self::LUCHITA, '37.50'),
+        ]);
+
+        $this->assertSame('30.00', $r['clases']['A']['monto']);
+        $this->assertSame('7.50', $r['clases']['A']['descuento']);
+        $this->assertSame('37.50', $r['clases']['B']['monto']);
+        $this->assertArrayNotHasKey('descuento', $r['clases']['B']);
+        $this->assertSame(['clases' => 2, 'bruto' => '67.50'], $r['por_colaborador'][self::LUCHITA]);
+        $this->assertSame([self::LUCHITA => ['clases' => 1, 'descuento' => '7.50']], $r['tardanzas']);
+    }
+
+    public function test_la_clase_sin_confirmar_no_se_paga_ni_se_descuenta(): void
+    {
+        $r = (new CalculadoraPagoClases)->calcular([
+            array_merge($this->clase('A', 'sin_confirmar', self::LUCHITA, '60.00'), ['tarde' => true]),
+        ]);
+
+        $this->assertSame('0.00', $r['clases']['A']['monto']);
+        $this->assertSame([], $r['tardanzas']);
+    }
+
     public function test_la_titular_cobra_su_propia_tarifa(): void
     {
         $r = (new CalculadoraPagoClases)->calcular([$this->clase('A', 'dictada', self::LUCHITA, '80.00')]);
