@@ -53,7 +53,9 @@ class PlanificacionRotativaService
 
         $colaboradores = Colaborador::query()
             ->where('empresa_id', $empresa->id)
-            ->where('activo', true)
+            ->where(fn ($query) => $query->where('activo', true)
+                ->orWhereDate('fecha_cese', '>=', $inicioSemana->toDateString()))
+            ->whereDate('fecha_ingreso', '<=', $finSemana->toDateString())
             // Un trabajador de confianza nunca tiene calendario ni horario
             // exigible (Fase 1 — ProcesarAsistenciaDiaria::procesarNeutralConfianza,
             // StoreColaboradorRequest) — sin este filtro, con "solo
@@ -62,7 +64,9 @@ class PlanificacionRotativaService
             ->where('es_trabajador_confianza', false)
             ->when($soloRotativos, fn ($query) => $query->whereHas(
                 'asignacionesHorario',
-                fn ($query) => $query->whereNull('vigencia_hasta')
+                fn ($query) => $query->whereDate('vigencia_desde', '<=', $finSemana->toDateString())
+                    ->where(fn ($vigencia) => $vigencia->whereNull('vigencia_hasta')
+                        ->orWhereDate('vigencia_hasta', '>=', $inicioSemana->toDateString()))
                     ->whereHas('horario', fn ($query) => $query->where('tipo_turno', 'rotativo')),
             ))
             ->when($sedeId, fn ($query) => $query->where('sede_id', $sedeId))
@@ -74,7 +78,11 @@ class PlanificacionRotativaService
             // consulta por colaborador dentro del map() de abajo.
             ->with([
                 'horario:id,nombre,tipo_turno',
-                'asignacionesHorario' => fn ($query) => $query->whereNull('vigencia_hasta')->with('horario:id,nombre,tipo_turno'),
+                'asignacionesHorario' => fn ($query) => $query
+                    ->whereDate('vigencia_desde', '<=', $finSemana->toDateString())
+                    ->where(fn ($vigencia) => $vigencia->whereNull('vigencia_hasta')
+                        ->orWhereDate('vigencia_hasta', '>=', $inicioSemana->toDateString()))
+                    ->orderByDesc('vigencia_desde')->with('horario:id,nombre,tipo_turno'),
                 'calendario' => fn ($query) => $query->whereBetween('fecha', [$inicioSemana->toDateString(), $finSemana->toDateString()]),
                 // Fase 3.1 — ya no se filtra por minutos_trabajados>0: se
                 // necesitan TODOS los resultados de la semana para poder
@@ -311,7 +319,7 @@ class PlanificacionRotativaService
             ->whereDate('fecha', $fecha)
             ->exists();
 
-        if ($existe) {
+        if ($existe || $fecha < now()->toDateString()) {
             $this->procesador->procesar($colaborador, Carbon::parse($fecha));
         }
     }
