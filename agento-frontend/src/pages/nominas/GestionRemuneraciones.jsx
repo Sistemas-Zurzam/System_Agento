@@ -32,6 +32,7 @@ import BoletaImprimibleModal from '../../modules/remuneraciones/components/Bolet
 import BoletasImprimirMasivoModal from '../../modules/remuneraciones/components/BoletasImprimirMasivoModal';
 import ComprobanteRhModal from '../../modules/remuneraciones/components/ComprobanteRhModal';
 import ConfiguracionNominaModal from '../../modules/remuneraciones/components/ConfiguracionNominaModal';
+import SuspensionRenta4taModal from '../../modules/remuneraciones/components/SuspensionRenta4taModal';
 import ConsumoComidaTab from '../../modules/remuneraciones/components/ConsumoComidaTab';
 import CtsGratificacionesTab from '../../modules/remuneraciones/components/CtsGratificacionesTab';
 import AfpNetModal from '../../modules/remuneraciones/components/AfpNetModal';
@@ -256,7 +257,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
     resumenBeneficio, resumenBeneficioLoading, fetchResumenBeneficio, calcularBeneficio, pagarBeneficio,
     registrarDepositosCts, descargarBoletaCts, descargarBoletasCts, previsualizarEnvioCts, enviarBoletasCtsPorCorreo,
     validarTxtCtsBbva, exportarTxtCtsBbva, previsualizarCtsExcel, importarCtsExcel,
-    actualizarConfiguracionNomina,
+    actualizarConfiguracionNomina, confirmarSuspensionRenta4ta, recalcularBoleta,
     fetchConceptosPeriodo, registrarConceptoPeriodo, registrarHorasExtraEnBoleta, actualizarConceptoPeriodo, eliminarConceptoPeriodo,
     previsualizacion, previsualizacionLoading, fetchPrevisualizacion, exportarPrevisualizacionExcel, fetchPrevisualizacionDatosReporte,
     aportesPrevisionales, aportesPrevisionalesLoading, fetchAportesPrevisionales,
@@ -285,6 +286,8 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
   const [enviarBoletasCorreoOpen, setEnviarBoletasCorreoOpen] = useState(false);
 
   const [configuracionColaborador, setConfiguracionColaborador] = useState(null);
+  const [suspensionBoleta, setSuspensionBoleta] = useState(null);
+  const [guardandoSuspension, setGuardandoSuspension] = useState(false);
   const [guardandoConfiguracion, setGuardandoConfiguracion] = useState(false);
 
   const [conceptoColaborador, setConceptoColaborador] = useState(null);
@@ -706,6 +709,37 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
 
   const abrirConfiguracion = (boleta) => setConfiguracionColaborador(boleta.colaborador);
 
+  // Año del ciclo de ESTA boleta (boleta.ciclo_id, no el selector): la
+  // constancia de suspensión de 4ta se confirma por ejercicio.
+  const anioDeLaBoleta = (boleta) => {
+    const ciclo = ciclos.find((c) => c.id === boleta.ciclo_id);
+    return ciclo?.fecha_inicio ? Number(String(ciclo.fecha_inicio).slice(0, 4)) : null;
+  };
+
+  const handleConfirmarSuspension = async (presento) => {
+    const boleta = suspensionBoleta;
+    setGuardandoSuspension(true);
+    try {
+      await confirmarSuspensionRenta4ta(boleta.colaborador.id, anioDeLaBoleta(boleta), presento);
+      if (boleta.estado === 'calculada') {
+        try {
+          await recalcularBoleta(boleta.id);
+          message.success('Suspensión de 4ta confirmada y boleta recalculada');
+        } catch (err) {
+          message.warning(err.response?.data?.errors ? `Confirmación guardada, pero no se recalculó: ${Object.values(err.response.data.errors)[0][0]}` : 'Confirmación guardada, pero no se pudo recalcular la boleta');
+        }
+      } else {
+        message.success('Suspensión de 4ta confirmada');
+      }
+      setSuspensionBoleta(null);
+      recargar();
+    } catch (err) {
+      message.error(err.response?.data?.errors ? Object.values(err.response.data.errors)[0][0] : 'No se pudo guardar la confirmación');
+    } finally {
+      setGuardandoSuspension(false);
+    }
+  };
+
   const handleGuardarConfiguracion = async (colaboradorId, values) => {
     setGuardandoConfiguracion(true);
     try {
@@ -980,8 +1014,16 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
               onClick={() => setBoletaImprimirId(boleta.id)}
             />
           </Tooltip>
-          {/* Las instructoras con pago por hora no tienen configuración de planilla; el resto de locadores la conserva. */}
-          {boleta.snapshot_reglas_version !== 'recibos-honorarios-v4-por-hora' && (
+          {/* Honorarios: solo se confirma, una vez por año, la constancia de
+              suspensión de 4ta; confirmada, el ícono desaparece. Planilla
+              conserva la configuración (régimen, ONP/AFP, asignación). */}
+          {boleta.regimen_laboral === 'Locacion de Servicios' ? (
+            puedeGestionarCiclos && anioDeLaBoleta(boleta) && !(boleta.colaborador?.suspension_renta_4ta_confirmada_anios ?? []).includes(anioDeLaBoleta(boleta)) && (
+              <Tooltip title={`Confirmar suspensión de retenciones de 4ta (${anioDeLaBoleta(boleta)})`}>
+                <Button size="small" type="text" icon={<FileProtectOutlined />} className="text-amber-600" onClick={() => setSuspensionBoleta(boleta)} />
+              </Tooltip>
+            )
+          ) : (
             <Tooltip title="Configuración de planilla">
               <Button size="small" type="text" icon={<SettingOutlined />} onClick={() => abrirConfiguracion(boleta)} disabled={!puedeGestionarCiclos} />
             </Tooltip>
@@ -1013,7 +1055,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
       ),
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [puedeGestionarCiclos, puedeCalcular, puedeAprobar, puedePagar]);
+  ], [puedeGestionarCiclos, puedeCalcular, puedeAprobar, puedePagar, ciclos]);
 
   if (!puedeVer) {
     return <Empty description="No tienes permiso para ver Gestión de Remuneraciones" className="mt-16" />;
@@ -1391,6 +1433,16 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
         loading={guardandoConfiguracion}
         colaborador={configuracionColaborador}
         afps={afps}
+      />
+
+      <SuspensionRenta4taModal
+        open={!!suspensionBoleta}
+        colaborador={suspensionBoleta?.colaborador}
+        anio={suspensionBoleta ? anioDeLaBoleta(suspensionBoleta) : null}
+        recalcula={suspensionBoleta?.estado === 'calculada'}
+        submitting={guardandoSuspension}
+        onConfirmar={handleConfirmarSuspension}
+        onCancel={() => setSuspensionBoleta(null)}
       />
 
       <RegistrarConceptoModal

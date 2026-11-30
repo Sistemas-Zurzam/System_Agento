@@ -125,7 +125,7 @@ class ColaboradorService
 
         return $colaborador->load([
             'empresa', 'sede', 'area', 'horario.dias', 'remuneraciones', 'remuneracionVigente',
-            'condicionLaboralVigente', 'calendario', 'asignacionesHorario.horario', 'documentos',
+            'condicionLaboralVigente', 'calendario', 'asignacionesHorario.horario', 'documentos', 'vinculosAnteriores', 'suspensionesRenta4ta',
         ]);
     }
 
@@ -1081,7 +1081,7 @@ class ColaboradorService
     /**
      * @throws AuthorizationException
      */
-    private function verificarPertenenciaDeReferencias(
+    public function verificarPertenenciaDeReferencias(
         Empresa $empresa,
         int $sedeId,
         int $areaId,

@@ -13,6 +13,7 @@ use App\Modules\Nominas\Models\PlanillaComplementariaDetalle;
 use App\Modules\Nominas\Models\SunatMapeo;
 use App\Modules\Nominas\Services\SunatCatalogoService;
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Support\VinculoLaboral;
 use App\Modules\Personas\Models\ColaboradorCondicionLaboral;
 use Illuminate\Support\Collection;
 
@@ -161,6 +162,9 @@ class PlameValidator
             if (! $colaborador) {
                 continue;
             }
+            // Reingreso: el tipo de trabajador (que no tiene historial) es
+            // el del vínculo de este ciclo (no-op para quien no reingresó).
+            $colaborador = VinculoLaboral::proyectar($colaborador, $ciclo->fecha_inicio->toDateString(), $ciclo->fecha_fin->toDateString());
 
             $condicion = $this->condicionVigenteEn($condiciones->get($colaborador->id) ?? collect(), $fechaResolucion);
 

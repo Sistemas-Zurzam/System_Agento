@@ -461,6 +461,18 @@ export function useRemuneraciones() {
     return data.data;
   }, []);
 
+  // Confirmación anual de la constancia de suspensión de retenciones de 4ta
+  // (Personas) y recálculo de una sola boleta (Nóminas).
+  const confirmarSuspensionRenta4ta = useCallback(async (colaboradorId, anio, presento) => {
+    const { data } = await api.post(`/colaboradores/${colaboradorId}/suspension-renta-4ta`, { anio, presento });
+    return data.data;
+  }, []);
+
+  const recalcularBoleta = useCallback(async (boletaId) => {
+    const { data } = await api.post(`/boletas/${boletaId}/recalcular`);
+    return data.data;
+  }, []);
+
   const actualizarConfiguracionNomina = useCallback(async (colaboradorId, values) => {
     const { data } = await api.put(`/colaboradores/${colaboradorId}/configuracion-nomina`, values);
     return data.data;
@@ -874,6 +886,8 @@ export function useRemuneraciones() {
     importarCtsExcel,
     exportarTxtCtsBbva,
     actualizarConfiguracionNomina,
+    confirmarSuspensionRenta4ta,
+    recalcularBoleta,
     fetchConceptosPeriodo,
     registrarConceptoPeriodo,
     registrarHorasExtraEnBoleta,

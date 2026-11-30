@@ -12,6 +12,7 @@ use App\Modules\Nominas\Models\Boleta;
 use App\Modules\Nominas\Models\BoletaConcepto;
 use App\Modules\Nominas\Models\PlanillaComplementariaDetalle;
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Support\VinculoLaboral;
 use App\Modules\Personas\Models\ColaboradorCondicionLaboral;
 use App\Modules\Personas\Models\ColaboradorRemuneracion;
 use Illuminate\Support\Carbon;
@@ -118,7 +119,7 @@ class BeneficioSocialService
         $fecha=Carbon::parse($r['referencia']); $desde=Carbon::parse($r['inicio']); $hasta=Carbon::parse($r['fin']);
         $boletas=Boleta::where('empresa_id',$empresa->id)->where('es_version_vigente',true)->whereHas('ciclo',fn($q)=>$q->whereDate('fecha_inicio','>=',$desde)->whereDate('fecha_fin','<=',$hasta))->with('colaborador','conceptos.concepto','ciclo')->get();
         $ids=$boletas->pluck('colaborador_id')->unique(); $filas=[];
-        foreach($ids as $id){$c=Colaborador::withTrashed()->find($id); if(!$c)continue; if($c->fecha_cese&&Carbon::parse($c->fecha_cese)->lte(Carbon::parse($r['vence'])))continue; $v=$boletas->where('colaborador_id',$id); $ingreso=Carbon::parse($c->fecha_ingreso); $ini=$ingreso->max($desde); $fin=($c->fecha_cese?Carbon::parse($c->fecha_cese):$hasta)->min($hasta); if($fin->lt($ini))continue;
+        foreach($ids as $id){$c=Colaborador::withTrashed()->find($id); if(!$c)continue; if($c->fecha_cese&&Carbon::parse($c->fecha_cese)->lte(Carbon::parse($r['vence'])))continue; $ingreso=Carbon::parse($c->fecha_ingreso); /* Reingreso: solo boletas del vínculo vigente (las del anterior ya se liquidaron); sin reingreso no filtra nada. */ $v=$boletas->where('colaborador_id',$id)->reject(fn($b)=>VinculoLaboral::esDeVinculoAnterior($c,$b->ciclo->fecha_fin->toDateString())); $ini=$ingreso->max($desde); $fin=($c->fecha_cese?Carbon::parse($c->fecha_cese):$hasta)->min($hasta); if($fin->lt($ini))continue;
             $condiciones=ColaboradorCondicionLaboral::where('colaborador_id',$id)->whereDate('vigencia_desde','<=',$fecha)->orderByDesc('vigencia_desde')->get();
             $regimenes=$condiciones->groupBy(fn($x)=>$x->vigencia_desde->toDateString())->map(fn($xs)=>$xs->pluck('regimen_laboral')->unique()->filter()->values());
             $ambigua=$regimenes->contains(fn($xs)=>$xs->count()>1);
@@ -154,7 +155,10 @@ class BeneficioSocialService
 
     private function calcularGratificacion(Empresa $empresa,string $tipo,int $anio,array $r):array
     {
-        $lineas=BoletaConcepto::whereHas('concepto',fn($q)=>$q->whereIn('codigo',$r['codigos']))->whereHas('boleta',fn($q)=>$q->where('empresa_id',$empresa->id)->where('es_version_vigente',true)->whereHas('ciclo',fn($q2)=>$q2->whereDate('fecha_inicio','>=',$r['inicio'])->whereDate('fecha_fin','<=',$r['fin'])))->with('boleta.colaborador','concepto')->get();
+        $lineas=BoletaConcepto::whereHas('concepto',fn($q)=>$q->whereIn('codigo',$r['codigos']))->whereHas('boleta',fn($q)=>$q->where('empresa_id',$empresa->id)->where('es_version_vigente',true)->whereHas('ciclo',fn($q2)=>$q2->whereDate('fecha_inicio','>=',$r['inicio'])->whereDate('fecha_fin','<=',$r['fin'])))->with('boleta.colaborador','boleta.ciclo','concepto')->get();
+        // Reingreso: solo provisiones del vínculo vigente (las del anterior se
+        // pagaron como truncas en su liquidación); sin reingreso no filtra nada.
+        $lineas=$lineas->reject(fn($l)=>$l->boleta->colaborador&&VinculoLaboral::esDeVinculoAnterior($l->boleta->colaborador,$l->boleta->ciclo->fecha_fin->toDateString()));
         $rows=$lineas->groupBy('boleta.colaborador_id')->map(function($ls)use($empresa){$b=$ls->first()->boleta;$br=$ls->where('concepto.codigo','GRATIFICACION_LEGAL')->sum('monto');$bon=$ls->where('concepto.codigo','BONIFICACION_EXTRAORDINARIA')->sum('monto');return ['colaborador_id'=>$b->colaborador_id,'colaborador'=>trim($b->colaborador->nombres.' '.$b->colaborador->apellidos),'legajo'=>$b->colaborador->legajo,'empresa'=>$empresa->nombre_comercial,'sueldo_basico'=>(float)$b->sueldo_basico_snapshot,'meses'=>$ls->pluck('boleta_id')->unique()->count(),'bruta'=>round($br,2),'bonificacion_extraordinaria'=>round($bon,2),'neta'=>round($br+$bon,2),'estado'=>'calculado'];})->values();return ['colaboradores'=>$rows->all(),'total_colaboradores'=>$rows->count(),'total_bruto'=>round($rows->sum('bruta'),2),'total_neto'=>round($rows->sum('neta'),2)];
     }
 

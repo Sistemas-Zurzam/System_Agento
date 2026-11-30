@@ -7,6 +7,7 @@ use App\Modules\Nominas\Domain\Liquidacion\CatalogoConceptosLiquidacion;
 use App\Modules\Nominas\Models\LiquidacionCese;
 use App\Modules\Nominas\Services\LiquidacionCeseService;
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Support\VinculoLaboral;
 use App\Modules\Personas\Models\ColaboradorRemuneracion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -163,6 +164,11 @@ class LiquidacionCeseController extends Controller
             $bloqueada = LiquidacionCese::whereKey($liquidacion->id)->lockForUpdate()->firstOrFail();
             if (in_array($bloqueada->estado, ['pagada', 'anulada'], true)) {
                 throw ValidationException::withMessages(['estado' => 'Una liquidación pagada o ya anulada no puede anularse.']);
+            }
+            // Tras un reingreso, la ficha ya representa el vínculo nuevo: esta
+            // liquidación no podría volver a calcularse con su vínculo.
+            if (VinculoLaboral::esCeseDeVinculoAnterior($bloqueada->colaborador_id, $bloqueada->fecha_cese->toDateString())) {
+                throw ValidationException::withMessages(['estado' => 'Esta liquidación es de un vínculo anterior: el colaborador ya reingresó, así que no puede anularse.']);
             }
             $bloqueada->update([
                 'estado' => 'anulada', 'es_version_vigente' => false, 'anulado_por' => $request->user('api')->id,

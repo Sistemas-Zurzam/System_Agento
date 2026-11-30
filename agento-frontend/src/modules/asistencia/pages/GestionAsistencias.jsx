@@ -44,11 +44,6 @@ function EstadoDia({ resultado, mostrarHoras = false }) {
   return (
     <div className="flex flex-col items-start gap-1">
       <Tag color={estado[2]} title={estado[1]} className="!m-0 min-w-7 text-center">{estado[0]}</Tag>
-      {resultado?.ajustado_manualmente && (
-        <span className="text-[10px] font-medium text-blue-700" title="Ajustado manualmente: los recálculos automáticos no lo modifican">
-          <EditOutlined /> Ajustado
-        </span>
-      )}
       {mostrarHoras && Number(resultado?.minutos_trabajados) > 0 && (
         <span className="text-[11px] font-medium text-slate-600" title="Horas trabajadas">
           {duracion(Number(resultado.minutos_trabajados))}

@@ -55,6 +55,34 @@ Los números de cada rama parten de `main` por separado; la fila de integración
 | N4 | 32 rutas de Nóminas (`ciclos-remunerativos/*`, `planillas-complementarias/*`, `nominas/importaciones-historicas/*`) | Validan el cuerpo **antes** de autorizar: ante un recurso ajeno responden 422 en vez de 403/404. Se revisó por lectura de código que autorizan, no con cuerpos válidos | Invertir el orden y probarlas con cuerpos válidos |
 | N5 | 32 `withoutGlobalScope(s)` en servicios y controladores de Nóminas | Casi todos filtran por `empresa_id` explícito (auditados en `docs/seguridad/auditoria-scopes.md` §3.2 y §3.3); N1 y N2 son las excepciones | Sin acción salvo N1 y N2 |
 
+### Excepción autorizada a la regla permanente (2026-11-30): reingreso, fase 2
+
+El responsable de Nóminas pidió expresamente implementar la fase 2 del reingreso ("faltaría implementar la fase 2"), tras explicársele que modifica Nóminas. Diseño en `docs/decisiones/ADR-reingreso-colaborador.md`. Sin migraciones de Nóminas ni cambios de datos existentes.
+
+Principio: `App\Modules\Personas\Support\VinculoLaboral::proyectar()` devuelve **el mismo objeto** cuando el periodo cae en el vínculo vigente o el colaborador nunca reingresó. Solo cambia algo para quien tiene filas en `colaborador_vinculos_anteriores`, que hoy no tiene nadie.
+
+| Archivo de Nóminas | Cambio | Sin reingreso |
+|---|---|---|
+| `Services/BoletaService.php` | Proyecta al colaborador en el cálculo, la previsualización y la emisión de 5ta del cese; `colaboradoresElegibles` incluye vínculos anteriores; la exclusión por liquidación "legado" se limita al cese dentro del período | Idéntico: la exclusión legado era redundante para ceses anteriores al período (ya excluidos por fecha) |
+| `Domain/AfpNet/AfpNetFilaBuilder.php` | Marcas de inicio/cese con las fechas del vínculo del ciclo | Idéntico (proyección no-op) |
+| `Application/Plame/PlameValidator.php` | Tipo de trabajador del vínculo del ciclo | Idéntico |
+| `Application/VerificarConsistenciaAsistenciaCiclo.php` | Incluye vínculos anteriores y los proyecta | Idéntico |
+| `Services/BeneficioSocialService.php` | CTS y gratificación excluyen boletas de un vínculo archivado | Idéntico: solo excluye si existe un vínculo archivado |
+| `Http/Controllers/LiquidacionCeseController.php` | No anula la liquidación de un vínculo archivado | Idéntico |
+| `Models/PlanillaComplementariaDetalle.php` | No crea complementarias sobre boletas de un vínculo archivado | Idéntico |
+
+### Excepción autorizada a la regla permanente (2026-11-30): suspensión de 4ta en planilla
+
+El responsable de Nóminas eligió expresamente "Autorizo tocar Nóminas" para que, al confirmar la constancia de suspensión de retenciones de 4ta, se recalcule solo la boleta del colaborador. La confirmación vive en Personas (`colaborador_suspensiones_renta_4ta`, una fila por año).
+
+| Archivo de Nóminas | Cambio |
+|---|---|
+| `Services/BoletaService.php` | `recalcularBoleta()` (mismas condiciones que agregar horas extra desde planilla; reutiliza `calcularBoletaColaborador`). `listar()` carga además `colaborador.suspensionesRenta4ta` |
+| `Http/Controllers/BoletaController.php` + `routes/api.php` | `POST /api/boletas/{boleta}/recalcular` (permiso `nominas.calcular`) |
+| `Http/Resources/BoletaResource.php` | `colaborador.suspension_renta_4ta_confirmada_anios` (solo si viene cargado) |
+
+**Verificación (tests ejecutados el 2026-11-30):** la suite completa de esta rama, con todos estos cambios, pasó: 984 tests en verde, 2 omitidos, 0 fallos. Falta comparar los tests de Nóminas contra `dev` y revisar `git diff dev...<rama> --stat -- agento-backend/app/Modules/Nominas`. `AsegurarCoberturaAsistenciaPeriodo::detectarFaltantes()` (Asistencia) usa el mismo criterio de elegibilidad que `VerificarConsistenciaAsistenciaCiclo` y no se modificó: para un periodo de un vínculo anterior, podría no exigir cobertura a quien reingresó.
+
 ## Impacto en Nóminas: ninguno
 
 Los cambios de esta rama que son transversales se revisaron uno por uno. Donde habrían alterado a Nóminas, se conserva el comportamiento de `main` **sin editar archivos de Nóminas**.

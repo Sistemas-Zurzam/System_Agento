@@ -23,6 +23,7 @@ use App\Modules\Nominas\Models\ConsumoComidaAplicacion;
 use App\Modules\Nominas\Models\PlanillaComplementariaDetalle;
 use App\Modules\Nominas\Jobs\CalcularPlanillaJob;
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Support\VinculoLaboral;
 use App\Modules\Personas\Models\ColaboradorCondicionLaboral;
 use App\Modules\Personas\Models\ColaboradorRemuneracion;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -161,9 +162,40 @@ class BoletaService
                     ->orWhere('apellidos', 'like', "%{$busqueda}%")
                     ->orWhere('cargo', 'like', "%{$busqueda}%");
             })))
-            ->with(['colaborador.empresa'])
+            // suspensionesRenta4ta: la planilla muestra si falta confirmar la
+            // constancia de 4ta del año del ciclo (solo Honorarios).
+            ->with(['colaborador.empresa', 'colaborador.suspensionesRenta4ta'])
             ->orderBy('colaborador_id')
             ->paginate($perPage);
+    }
+
+    /**
+     * Recalcula SOLO la boleta de un colaborador (p. ej. tras confirmar su
+     * constancia de suspensión de 4ta), con el mismo motor y versionado que
+     * el cálculo del ciclo. Mismas condiciones que agregar horas extra desde
+     * planilla: ciclo calculado, sin cálculo en curso ni cambios pendientes,
+     * y boleta vigente aún no aprobada.
+     */
+    public function recalcularBoleta(Empresa $empresa, Boleta $boleta, int $usuarioId, string $motivo): Boleta
+    {
+        $this->verificarPertenenciaBoleta($empresa, $boleta);
+        $ciclo = $boleta->ciclo()->firstOrFail();
+        if ($ciclo->estado !== 'calculado' || $ciclo->calculo_estado === 'en_proceso') {
+            throw ValidationException::withMessages(['estado' => 'Solo se puede recalcular una boleta de un ciclo calculado que no se esté recalculando.']);
+        }
+        if ($ciclo->requiere_recalculo) {
+            throw ValidationException::withMessages(['estado' => 'El ciclo tiene cambios pendientes: recalcula la planilla completa.']);
+        }
+
+        return DB::transaction(function () use ($ciclo, $boleta, $usuarioId, $motivo) {
+            $vigente = Boleta::query()->whereKey($boleta->id)->lockForUpdate()->first();
+            if (! $vigente || ! $vigente->es_version_vigente || $vigente->estado !== 'calculada') {
+                throw ValidationException::withMessages(['boleta' => 'Solo se puede recalcular una boleta vigente que aún no fue aprobada.']);
+            }
+            $colaborador = Colaborador::withTrashed()->findOrFail($vigente->colaborador_id);
+
+            return $this->calcularBoletaColaborador($ciclo, $colaborador, $usuarioId, $motivo);
+        });
     }
 
     /**
@@ -540,6 +572,10 @@ class BoletaService
 
     private function calcularBoletaColaborador(CicloRemunerativo $ciclo, Colaborador $colaborador, int $usuarioId, ?string $motivoRecalculo, ?float $salarioBaseOverride = null): Boleta
     {
+        // Reingreso: un ciclo de un vínculo anterior se calcula con las
+        // fechas y el contrato de ESE vínculo (no-op para quien no reingresó).
+        $colaborador = VinculoLaboral::proyectar($colaborador, $ciclo->fecha_inicio->toDateString(), $ciclo->fecha_fin->toDateString());
+
         return DB::transaction(function () use ($ciclo, $colaborador, $usuarioId, $motivoRecalculo, $salarioBaseOverride) {
             $inicioCalculo = now();
             // Único punto de bifurcación entre los dos motores (Sección de
@@ -806,6 +842,10 @@ class BoletaService
     private function emitirQuintaCese(Boleta $boleta): void
     {
         $colaborador = $boleta->colaborador()->first();
+        $ciclo = $boleta->ciclo()->first();
+        if ($colaborador && $ciclo) {
+            $colaborador = VinculoLaboral::proyectar($colaborador, $ciclo->fecha_inicio->toDateString(), $ciclo->fecha_fin->toDateString());
+        }
         if ($colaborador?->fecha_cese) {
             $this->quintaCese->actualizarEstado($colaborador, QuintaAjusteCese::BOLETA, $boleta->id, 'emitido');
         }
@@ -833,18 +873,30 @@ class BoletaService
     public function colaboradoresElegibles(Empresa $empresa, string $fechaInicio, string $fechaFin)
     {
         return Colaborador::where('empresa_id', $empresa->id)
-            // Un cesado queda inactivo, pero igual cobra en la planilla del
-            // período de su cese (hasta esa fecha, ver ProrateoCese).
-            ->where(fn ($query) => $query->where('activo', true)->orWhereNotNull('fecha_cese'))
+            ->where(fn ($vinculos) => $vinculos
+                ->where(fn ($vigente) => $vigente
+                    // Un cesado queda inactivo, pero igual cobra en la planilla del
+                    // período de su cese (hasta esa fecha, ver ProrateoCese).
+                    ->where(fn ($query) => $query->where('activo', true)->orWhereNotNull('fecha_cese'))
+                    ->whereDate('fecha_ingreso', '<=', $fechaFin)
+                    ->where(fn ($query) => $query->whereNull('fecha_cese')->orWhereDate('fecha_cese', '>=', $fechaInicio)))
+                // Reingreso: el período cae en un vínculo anterior ya archivado.
+                ->orWhereExists(fn ($query) => $query->select(DB::raw(1))->from('colaborador_vinculos_anteriores as cva')
+                    ->whereColumn('cva.colaborador_id', 'colaboradores.id')
+                    ->whereDate('cva.fecha_ingreso', '<=', $fechaFin)
+                    ->whereDate('cva.fecha_cese', '>=', $fechaInicio)))
             // Cesados con el flujo anterior: su último mes ya se pagó dentro
             // de la liquidación ("legado" con remuneración incluida).
             ->whereNotExists(fn ($query) => $query->select(DB::raw(1))->from('liquidaciones_cese')
                 ->whereColumn('liquidaciones_cese.colaborador_id', 'colaboradores.id')
                 ->where('liquidaciones_cese.modo', 'legado')
                 ->where('liquidaciones_cese.incluir_remuneracion', true)
-                ->where('liquidaciones_cese.estado', '!=', 'anulada'))
-            ->whereDate('fecha_ingreso', '<=', $fechaFin)
-            ->where(fn ($query) => $query->whereNull('fecha_cese')->orWhereDate('fecha_cese', '>=', $fechaInicio))
+                ->where('liquidaciones_cese.estado', '!=', 'anulada')
+                // Solo la del cese que cae en este período: tras un reingreso,
+                // una liquidación legado del vínculo anterior no debe sacarlo
+                // de las planillas del vínculo nuevo. Sin reingreso es
+                // equivalente: un cese anterior al período ya lo excluye.
+                ->whereDate('liquidaciones_cese.fecha_cese', '>=', $fechaInicio))
             // Pagados por semana (motorizados de Zazu, lotes de PagoSemanalZazuService):
             // su remuneración vigente al cierre del período es "semanal". Si
             // entraran también aquí cobrarían dos veces.
@@ -922,6 +974,7 @@ class BoletaService
         $sinAsistencia = Carbon::parse($periodoAsistencia['inicio'])->subDay()->toDateString();
 
         foreach ($colaboradores as $colaborador) {
+            $colaborador = VinculoLaboral::proyectar($colaborador, $fechaInicio, $fechaFin);
             $esHonorarios = $colaborador->tipo_contrato === 'locacion_servicios'
                 || $colaborador->regimen_laboral === 'Locacion de Servicios';
             $calculador = $esHonorarios ? $this->calculadorHonorarios : $this->calculador;

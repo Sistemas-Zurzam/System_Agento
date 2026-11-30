@@ -48,6 +48,16 @@ class Colaborador extends Model
      */
     public const CATEGORIAS_TRABAJADOR = ['empleado', 'obrero'];
 
+    /** Tipo de trabajador que corresponde a un tipo de contrato (usado al registrar un reingreso). */
+    public static function tipoTrabajadorParaContrato(string $tipoContrato): string
+    {
+        return match ($tipoContrato) {
+            'locacion_servicios' => 'locador',
+            'practicas' => 'practicante',
+            default => 'trabajador',
+        };
+    }
+
     /**
      * Causales de extinción del vínculo (TUO D.Leg. 728, D.S. 003-97-TR,
      * art. 16). El despido se separa según tenga causa (art. 34, sin
@@ -175,6 +185,24 @@ class Colaborador extends Model
     public function condicionesLaborales(): HasMany
     {
         return $this->hasMany(ColaboradorCondicionLaboral::class)->orderByDesc('vigencia_desde');
+    }
+
+    /** Confirmaciones por año de la constancia de suspensión de retenciones de 4ta. */
+    public function suspensionesRenta4ta(): HasMany
+    {
+        return $this->hasMany(ColaboradorSuspensionRenta4ta::class)->orderByDesc('anio');
+    }
+
+    /** ¿Cobra por Recibos por Honorarios (locación de servicios)? */
+    public function esHonorarios(): bool
+    {
+        return $this->tipo_contrato === 'locacion_servicios' || $this->regimen_laboral === 'Locacion de Servicios';
+    }
+
+    /** Vínculos laborales ya terminados (reingresos), del más reciente al más antiguo. */
+    public function vinculosAnteriores(): HasMany
+    {
+        return $this->hasMany(ColaboradorVinculoAnterior::class)->orderByDesc('fecha_ingreso');
     }
 
     /**

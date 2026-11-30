@@ -3,14 +3,35 @@
 namespace App\Modules\Nominas\Models;
 
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Support\VinculoLaboral;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Validation\ValidationException;
 
 #[Fillable(['planilla_complementaria_id', 'boleta_original_id', 'colaborador_id', 'banco_id', 'tipo_cuenta_snapshot', 'moneda_snapshot', 'numero_cuenta_snapshot', 'cci_snapshot', 'neto_original', 'neto_recalculado', 'diferencia_ingresos', 'diferencia_egresos', 'diferencia_aportaciones', 'diferencia_neta', 'calculo_snapshot'])]
 class PlanillaComplementariaDetalle extends Model
 {
     protected $table = 'planilla_complementaria_detalles';
+
+    /**
+     * Reingreso: una boleta de un vínculo anterior no admite complementarias
+     * nuevas (se recalcularían con la ficha del vínculo vigente). Un solo
+     * punto para los cinco flujos que crean detalles. No-op para quien no
+     * reingresó.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $detalle) {
+            $boleta = Boleta::with('ciclo:id,fecha_fin')->find($detalle->boleta_original_id);
+            $colaborador = $boleta ? Colaborador::withTrashed()->find($boleta->colaborador_id) : null;
+            if ($boleta?->ciclo && $colaborador && VinculoLaboral::esDeVinculoAnterior($colaborador, $boleta->ciclo->fecha_fin->toDateString())) {
+                throw ValidationException::withMessages([
+                    'boleta_ids' => "{$colaborador->nombres} {$colaborador->apellidos} reingresó después de este ciclo: la boleta es de un vínculo anterior y no admite planillas complementarias.",
+                ]);
+            }
+        });
+    }
 
     protected function casts(): array
     {

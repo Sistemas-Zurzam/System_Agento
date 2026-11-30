@@ -7,6 +7,7 @@ use App\Modules\Asistencia\Models\AsistenciaResultadoDiario;
 use App\Modules\Asistencia\Support\FechaOperativa;
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Support\VinculoLaboral;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -118,9 +119,17 @@ class VerificarConsistenciaAsistenciaCiclo
 
         $colaboradores = Colaborador::query()
             ->where('empresa_id', $empresa->id)
-            ->where('fecha_ingreso', '<', $finExclusivo)
-            ->where(fn ($query) => $query->whereNull('fecha_cese')->orWhere('fecha_cese', '>=', $fechaInicio))
-            ->get(['id', 'fecha_ingreso', 'fecha_cese']);
+            ->where(fn ($vinculos) => $vinculos
+                ->where(fn ($vigente) => $vigente
+                    ->where('fecha_ingreso', '<', $finExclusivo)
+                    ->where(fn ($query) => $query->whereNull('fecha_cese')->orWhere('fecha_cese', '>=', $fechaInicio)))
+                // Reingreso: el rango cae en un vínculo anterior ya archivado.
+                ->orWhereExists(fn ($query) => $query->selectRaw('1')->from('colaborador_vinculos_anteriores as cva')
+                    ->whereColumn('cva.colaborador_id', 'colaboradores.id')
+                    ->where('cva.fecha_ingreso', '<', $finExclusivo)
+                    ->where('cva.fecha_cese', '>=', $fechaInicio)))
+            ->get(['id', 'fecha_ingreso', 'fecha_cese'])
+            ->map(fn (Colaborador $colaborador) => VinculoLaboral::proyectar($colaborador, $fechaInicio, $fechaFin));
 
         if ($colaboradores->isEmpty()) {
             return false;
