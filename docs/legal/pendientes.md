@@ -61,3 +61,14 @@ Se cargan en la tabla `seleccion_textos_legales` (tipo + versión + texto + vige
 | **Retención de renta de 4ta categoría** de los recibos por honorarios de las instructoras | Retiene la tasa configurada (`renta_4ta_tasa`) sobre el bruto del mes cuando **supera** el umbral configurado (`renta_4ta_umbral`) y la instructora no tiene suspensión de retenciones. Redondeo medio hacia arriba a 2 decimales. Es la misma regla que usan los pagos de locadores que ya hace Agento (pagos semanales de Zazu) | Que la tasa, el umbral y su forma de aplicar (bruto del lote vs. acumulado del mes entre varios lotes o varios pagos) sean los correctos para el cliente. Que la suspensión de retenciones (`tiene_suspension_renta_4ta`) esté bien registrada |
 | Instructoras que **no** sean locadoras (planilla) | Quedan **observadas**: no entran al abono por clase | Definir si alguna instructora está en planilla y cómo se le paga |
 | Calificación de la relación (locación vs. laboral) | No se evalúa | Revisión del contador/abogado del cliente |
+
+## 5. Laboral — reingreso de un colaborador cesado
+
+> Flujo descrito en `docs/decisiones/ADR-reingreso-colaborador.md`. Debe validarlo un abogado laboralista, no el código.
+
+| Tema | Qué hace hoy el sistema | Qué debe validarse |
+|---|---|---|
+| **Periodo de prueba en el reingreso** | Es opcional: RR. HH. decide en el formulario si lo registra y hasta cuándo | Cuándo no corresponde (p. ej. reingreso al mismo puesto) y si basta con la decisión de RR. HH. |
+| **Reingreso en el mismo semestre o año** | El vínculo nuevo arranca con su propia fecha de ingreso: gratificación, CTS y vacaciones se computan desde ahí; los truncos del vínculo anterior ya se pagaron en su liquidación. La 5ta suma las boletas del año del mismo colaborador | Que ese tratamiento sea el correcto para gratificación, CTS, vacaciones y la proyección de 5ta |
+| **Reingreso inmediato** | Solo exige que la fecha de reingreso sea posterior al cese | Si un reingreso a los pocos días debe tratarse como continuidad del vínculo (y no como uno nuevo) |
+| **Reingreso como Recibos por Honorarios** de quien estuvo en planilla | Lo permite: el vínculo nuevo queda como locador (sin ONP/AFP ni EsSalud, con retención de 4ta) y el formulario avisa del riesgo | Riesgo de **desnaturalización** si cumple las mismas funciones que en planilla (subordinación, horario, exclusividad): qué criterios usar antes de aceptarlo |

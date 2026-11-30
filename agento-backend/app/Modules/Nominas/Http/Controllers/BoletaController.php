@@ -313,6 +313,18 @@ class BoletaController extends Controller
         return new BoletaResource($this->boletas->ver($empresa, $boleta));
     }
 
+    /** Recalcula solo esta boleta (p. ej. tras confirmar la suspensión de 4ta del colaborador). */
+    public function recalcular(Request $request, Boleta $boleta): BoletaResource
+    {
+        $empresa = $this->empresaAutorizadaDeLaBoleta($request, $boleta);
+        $recalculada = $this->boletas->recalcularBoleta(
+            $empresa, $boleta, (int) $request->user('api')->id,
+            'Recálculo individual desde planilla tras confirmar la suspensión de retenciones de 4ta.',
+        );
+
+        return new BoletaResource($this->boletas->ver($empresa, $recalculada));
+    }
+
     public function imprimirMasivo(Request $request, CicloRemunerativo $ciclo): AnonymousResourceCollection
     {
         $datos = $request->validate(['boleta_ids' => ['required', 'array', 'min:1'], 'boleta_ids.*' => ['required', 'integer', 'distinct']]);

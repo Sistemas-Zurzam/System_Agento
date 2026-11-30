@@ -30,6 +30,11 @@ class BoletaResource extends JsonResource
                 'cuspp' => $this->colaborador?->cuspp,
                 'tiene_hijos_asignacion_familiar' => $this->colaborador?->tiene_hijos_asignacion_familiar,
                 'tiene_suspension_renta_4ta' => $this->colaborador?->tiene_suspension_renta_4ta,
+                // Años con la constancia de 4ta ya confirmada (Personas). Solo
+                // cuando viene eager-loaded (listado de planilla).
+                'suspension_renta_4ta_confirmada_anios' => $this->colaborador?->relationLoaded('suspensionesRenta4ta')
+                    ? $this->colaborador->suspensionesRenta4ta->pluck('anio')->values()
+                    : null,
                 // Para la boleta imprimible (diseño oficial) — DNI, área y
                 // fecha de ingreso del trabajador. 'area' se deja en null si
                 // la relación no viene eager-loaded (ej. en listar(), que no

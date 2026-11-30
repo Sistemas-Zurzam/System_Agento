@@ -118,6 +118,16 @@ export function useColaboradores() {
     return data.data;
   }, []);
 
+  const registrarReingreso = useCallback(async (colaboradorId, values) => {
+    const { data } = await api.post(`/colaboradores/${colaboradorId}/reingreso`, values);
+    return data.data;
+  }, []);
+
+  const confirmarSuspensionRenta4ta = useCallback(async (colaboradorId, anio, presento) => {
+    const { data } = await api.post(`/colaboradores/${colaboradorId}/suspension-renta-4ta`, { anio, presento });
+    return data.data;
+  }, []);
+
   const eliminarColaborador = useCallback(async (colaboradorId) => {
     await api.delete(`/colaboradores/${colaboradorId}`);
   }, []);
@@ -232,6 +242,8 @@ export function useColaboradores() {
     actualizarRemuneracion,
     cesarColaborador,
     reactivarColaborador,
+    registrarReingreso,
+    confirmarSuspensionRenta4ta,
     eliminarColaborador,
     listarVacacionMovimientos,
     crearVacacionMovimiento,

@@ -4,6 +4,7 @@ namespace App\Modules\Nominas\Domain\AfpNet;
 
 use App\Modules\Nominas\Models\Boleta;
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Support\VinculoLaboral;
 
 /**
  * Representación estructurada COMÚN de los 17 campos AFPnet (Sección 30
@@ -50,6 +51,9 @@ final class AfpNetFilaBuilder
         if (! $colaborador) {
             throw AfpNetExportException::campoRequeridoFaltante('colaborador', $boleta->colaborador_id);
         }
+        // Reingreso: inicio/cese del período se marcan con las fechas del
+        // vínculo de ESE ciclo (no-op para quien no reingresó).
+        $colaborador = VinculoLaboral::proyectar($colaborador, $contexto->ciclo->fecha_inicio->toDateString(), $contexto->ciclo->fecha_fin->toDateString());
 
         $tipoDocumento = $contexto->mapeos->codigoDocumento($colaborador->tipo_documento);
         if (blank($tipoDocumento)) {

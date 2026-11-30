@@ -30,6 +30,8 @@ import EditarCalendarioModal from './EditarCalendarioModal';
 import EditarHorarioColaboradorModal from './EditarHorarioColaboradorModal';
 import EditarColaboradorModal from './EditarColaboradorModal';
 import CesarColaboradorModal from './CesarColaboradorModal';
+import ReingresoColaboradorModal from './ReingresoColaboradorModal';
+import SuspensionRenta4taModal from '../../remuneraciones/components/SuspensionRenta4taModal';
 import VerCarnetModal from './VerCarnetModal';
 
 export const DOCUMENTOS_REQUERIDOS = [
@@ -296,7 +298,7 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
   const { message, modal } = App.useApp();
   const {
     fetchColaborador, actualizarCalendario, actualizarHorario,
-    actualizarColaborador, actualizarConfiguracionNomina, actualizarRemuneracion, cesarColaborador, reactivarColaborador, eliminarColaborador, subirDocumento, verDocumento,
+    actualizarColaborador, actualizarConfiguracionNomina, actualizarRemuneracion, cesarColaborador, reactivarColaborador, registrarReingreso, confirmarSuspensionRenta4ta, eliminarColaborador, subirDocumento, verDocumento,
     subirFotoPerfil, fetchFotoPerfil, listarVacacionMovimientos, crearVacacionMovimiento, eliminarVacacionMovimiento,
   } = useColaboradores();
   const [colaborador, setColaborador] = useState(null);
@@ -311,6 +313,10 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [ceseOpen, setCeseOpen] = useState(false);
   const [guardandoCese, setGuardandoCese] = useState(false);
+  const [suspensionOpen, setSuspensionOpen] = useState(false);
+  const [guardandoSuspension, setGuardandoSuspension] = useState(false);
+  const [reingresoOpen, setReingresoOpen] = useState(false);
+  const [guardandoReingreso, setGuardandoReingreso] = useState(false);
   const [subiendoDocumento, setSubiendoDocumento] = useState(null);
   const [viendoDocumento, setViendoDocumento] = useState(null);
   const [documentoVista, setDocumentoVista] = useState(null);
@@ -568,15 +574,54 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
     },
   });
 
+  const anioActual = dayjs().year();
+  const guardarSuspension = async (presento) => {
+    setGuardandoSuspension(true);
+    try {
+      const actualizado = await confirmarSuspensionRenta4ta(colaborador.id, anioActual, presento);
+      setColaborador(actualizado);
+      setSuspensionOpen(false);
+      message.success('Suspensión de 4ta confirmada. Si su boleta del mes ya está calculada, recalcúlala desde Remuneraciones.');
+    } catch (error) {
+      const errors = error.response?.data?.errors;
+      message.error(errors ? Object.values(errors)[0]?.[0] : error.response?.data?.message ?? 'No se pudo guardar la confirmación');
+    } finally {
+      setGuardandoSuspension(false);
+    }
+  };
+
+  const guardarReingreso = async (values) => {
+    setGuardandoReingreso(true);
+    try {
+      const actualizado = await registrarReingreso(colaborador.id, values);
+      setColaborador(actualizado);
+      setReingresoOpen(false);
+      message.success('Reingreso registrado. Revisa sus datos previsionales y bancarios en la ficha.');
+    } catch (error) {
+      const errors = error.response?.data?.errors;
+      message.error(errors ? Object.values(errors)[0]?.[0] : error.response?.data?.message ?? 'No se pudo registrar el reingreso');
+    } finally {
+      setGuardandoReingreso(false);
+    }
+  };
+
+  // Revertir cese: solo para un cese registrado POR ERROR (borra el cese y
+  // conserva la fecha de ingreso original). Un reingreso real es otro flujo.
   const confirmarReactivacion = () => {
     let motivo = '';
-    modal.confirm({ title: 'Reactivar colaborador', content: <Input.TextArea rows={3} placeholder="Motivo de la reactivación" onChange={(e) => { motivo = e.target.value; }} />, okText: 'Reactivar',
+    modal.confirm({
+      title: 'Revertir cese registrado por error',
+      content: <div>
+        <p className="mb-2 text-sm text-gray-600">Usa esta opción solo si el cese se registró por error: se borra el cese y el colaborador continúa con su fecha de ingreso original. Si la persona volvió a trabajar después de su cese, usa «Registrar reingreso».</p>
+        <Input.TextArea rows={3} placeholder="Motivo de la reversión" onChange={(e) => { motivo = e.target.value; }} />
+      </div>,
+      okText: 'Revertir cese',
       onOk: async () => {
-        if (!motivo.trim()) { message.warning('Ingresa el motivo de la reactivación'); throw new Error('motivo requerido'); }
+        if (!motivo.trim()) { message.warning('Ingresa el motivo de la reversión'); throw new Error('motivo requerido'); }
         try {
           const actualizado = await reactivarColaborador(colaborador.id, motivo.trim());
           setColaborador(actualizado);
-          message.success('Colaborador reactivado. Ahora puedes cambiar su contrato a RH.');
+          message.success('Cese revertido. Ahora puedes cambiar su contrato a RH.');
         } catch (error) {
           const errors = error.response?.data?.errors;
           message.error(errors ? Object.values(errors)[0]?.[0] : error.response?.data?.message ?? 'No se pudo reactivar al colaborador');
@@ -638,7 +683,12 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
             <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditarOpen(true)}>Editar datos</Button>
             <Button type="text" size="small" icon={<IdcardOutlined />} onClick={() => setCarnetOpen(true)}>Carnet</Button>
             <span className="mx-1 hidden w-px bg-gray-200 sm:block" />
-            {colaborador.activo ? <Button type="text" size="small" danger icon={<UserDeleteOutlined />} onClick={() => setCeseOpen(true)}>Cesar</Button> : <Button type="text" size="small" className="text-green-700" onClick={confirmarReactivacion}>Reactivar</Button>}
+            {colaborador.activo
+              ? <Button type="text" size="small" danger icon={<UserDeleteOutlined />} onClick={() => setCeseOpen(true)}>Cesar</Button>
+              : <>
+                <Button type="text" size="small" className="text-green-700" icon={<PlusOutlined />} onClick={() => setReingresoOpen(true)}>Registrar reingreso</Button>
+                <Button type="text" size="small" onClick={confirmarReactivacion}>Revertir cese</Button>
+              </>}
             <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={confirmarEliminacion}>Eliminar</Button>
           </div>
         </div>
@@ -650,11 +700,51 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
       </div>
     </div>
     <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Indicador icono={<ClockCircleOutlined />} color="bg-violet-50 text-violet-600" label="Antigüedad" valor={antiguedad(colaborador.fecha_ingreso)} /><Indicador icono={<DollarOutlined />} color="bg-green-50 text-green-600" label="Sueldo base" valor={dinero(colaborador.remuneracion?.salario, colaborador.remuneracion?.moneda_salario)} /><Indicador icono={<CalendarOutlined />} color="bg-blue-50 text-blue-600" label="Vacaciones disp." valor="Sin saldo" /><Indicador icono={<RiseOutlined />} color="bg-amber-50 text-amber-600" label="Asistencia 3M" valor="Sin registros" /></div>
+    {colaborador.es_honorarios && (
+      <Card
+        className="mt-5"
+        size="small"
+        title="Suspensión de retenciones de 4ta categoría"
+        extra={!(colaborador.suspensiones_renta_4ta ?? []).some((s) => s.anio === anioActual) && (
+          <Button size="small" type="primary" onClick={() => setSuspensionOpen(true)}>Confirmar {anioActual}</Button>
+        )}
+      >
+        {(colaborador.suspensiones_renta_4ta ?? []).length === 0
+          ? <p className="text-sm text-amber-700">Aún no se confirmó si presentó la constancia de suspensión para ningún año.</p>
+          : <div className="flex flex-wrap gap-2">
+            {colaborador.suspensiones_renta_4ta.map((s) => (
+              <Tag key={s.anio} color={s.presento ? 'green' : 'default'}>
+                {s.anio}: {s.presento ? 'presentó constancia' : 'no presentó'}
+              </Tag>
+            ))}
+          </div>}
+      </Card>
+    )}
+    {colaborador.vinculos_anteriores?.length > 0 && (
+      <Card className="mt-5" size="small" title="Vínculos laborales anteriores">
+        <Table
+          size="small"
+          rowKey="id"
+          pagination={false}
+          dataSource={colaborador.vinculos_anteriores}
+          scroll={{ x: true }}
+          columns={[
+            { title: 'Ingreso', dataIndex: 'fecha_ingreso', render: (v) => (v ? dayjs(v).format('DD/MM/YYYY') : '—') },
+            { title: 'Cese', dataIndex: 'fecha_cese', render: (v) => (v ? dayjs(v).format('DD/MM/YYYY') : '—') },
+            { title: 'Cargo', dataIndex: 'cargo', render: (v) => v ?? '—' },
+            { title: 'Motivo del cese', dataIndex: 'motivo_cese', render: (v) => v ?? '—' },
+            { title: 'Reingresó', dataIndex: 'reingreso_fecha', render: (v) => (v ? dayjs(v).format('DD/MM/YYYY') : '—') },
+          ]}
+        />
+      </Card>
+    )}
     <Tabs className="mt-5" items={tabs} />
     <EditarHorarioColaboradorModal open={horarioOpen} colaborador={colaborador} submitting={guardandoHorario} onGuardar={guardarHorario} onCancel={() => setHorarioOpen(false)} />
     <EditarCalendarioModal open={calendarioOpen} colaborador={colaborador} submitting={guardandoCalendario} onGuardar={guardarCalendario} onCancel={() => setCalendarioOpen(false)} />
     <EditarColaboradorModal open={editarOpen} colaborador={colaborador} user={user} submitting={guardandoEdicion} onGuardar={guardarEdicion} onCancel={() => setEditarOpen(false)} />
     <CesarColaboradorModal open={ceseOpen} colaborador={colaborador} submitting={guardandoCese} onGuardar={guardarCese} onCancel={() => setCeseOpen(false)} />
+    <SuspensionRenta4taModal open={suspensionOpen} colaborador={colaborador} anio={anioActual} recalcula={false} submitting={guardandoSuspension} onConfirmar={guardarSuspension} onCancel={() => setSuspensionOpen(false)} />
+    <ReingresoColaboradorModal open={reingresoOpen} colaborador={colaborador} submitting={guardandoReingreso} onGuardar={guardarReingreso} onCancel={() => setReingresoOpen(false)} />
     <VerCarnetModal colaborador={carnetOpen ? colaborador : null} onClose={() => setCarnetOpen(false)} />
     <Modal title={documentoVista?.nombre ?? 'Ver documento'} open={Boolean(documentoVista)} onCancel={cerrarDocumento} footer={null} width={{ xs: '95%', sm: '90%', lg: 900 }} centered destroyOnHidden>
       {documentoVista?.mimeType?.startsWith('image/') ? (

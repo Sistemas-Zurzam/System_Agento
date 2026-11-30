@@ -265,6 +265,8 @@ Route::middleware('jwt')->group(function () {
     Route::get('/solicitudes-cese/{solicitud}/evidencias/{evidencia}', [SolicitudCeseController::class, 'evidencia'])
         ->whereNumber(['solicitud', 'evidencia'])->middleware('permiso:colaboradores.cesar');
     Route::patch('/colaboradores/{colaborador}/reactivar', [ColaboradorController::class, 'reactivar'])->middleware('permiso:colaboradores.cesar');
+    Route::post('/colaboradores/{colaborador}/reingreso', [ColaboradorController::class, 'reingresar'])->middleware('permiso:colaboradores.crear');
+    Route::post('/colaboradores/{colaborador}/suspension-renta-4ta', [ColaboradorController::class, 'confirmarSuspensionRenta4ta'])->middleware('permiso:nominas.gestionar_ciclos');
     Route::get('/colaboradores/{colaborador}/vacacion-movimientos', [VacacionMovimientoController::class, 'index'])->middleware('permiso:colaboradores.ver');
     Route::post('/colaboradores/{colaborador}/vacacion-movimientos', [VacacionMovimientoController::class, 'store'])->middleware('permiso:colaboradores.editar');
     Route::delete('/colaboradores/{colaborador}/vacacion-movimientos/{movimiento}', [VacacionMovimientoController::class, 'destroy'])->middleware('permiso:colaboradores.editar');
@@ -349,6 +351,7 @@ Route::middleware('jwt')->group(function () {
     Route::post('/nominas/importaciones-historicas/{importacion}/aplicar', [NominaImportacionHistoricaController::class, 'aplicar'])->middleware('permiso:nominas.aprobar');
     Route::get('/boletas/{boleta}/incidencias-pendientes-aprobar', [BoletaController::class, 'incidenciasPendientesAprobar'])->middleware('permiso:nominas.aprobar');
     Route::patch('/boletas/{boleta}/aprobar', [BoletaController::class, 'aprobar'])->middleware('permiso:nominas.aprobar');
+    Route::post('/boletas/{boleta}/recalcular', [BoletaController::class, 'recalcular'])->middleware('permiso:nominas.calcular');
     Route::post('/ciclos-remunerativos/{ciclo}/boletas/incidencias-pendientes-aprobar-masivo', [BoletaController::class, 'incidenciasPendientesAprobarMasivo'])->middleware('permiso:nominas.aprobar');
     Route::post('/ciclos-remunerativos/{ciclo}/boletas/envio-correo/previsualizar', [EnvioBoletaController::class, 'previsualizar'])->middleware('permiso:nominas.aprobar');
     Route::post('/ciclos-remunerativos/{ciclo}/boletas/envio-correo', [EnvioBoletaController::class, 'enviar'])->middleware('permiso:nominas.aprobar');

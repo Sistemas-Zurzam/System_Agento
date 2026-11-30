@@ -7,7 +7,11 @@ use App\Modules\Asistencia\Models\Horario;
 use App\Modules\Configuracion\Models\Afp;
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Configuracion\Models\Role;
+use App\Modules\Personas\Application\ConfirmarSuspensionRenta4ta;
+use App\Modules\Personas\Application\RegistrarReingreso;
+use App\Modules\Personas\Http\Requests\ConfirmarSuspensionRenta4taRequest;
 use App\Modules\Personas\Http\Requests\ImportarColaboradoresRequest;
+use App\Modules\Personas\Http\Requests\ReingresoColaboradorRequest;
 use App\Modules\Personas\Http\Requests\ImportarFotosPerfilRequest;
 use App\Modules\Personas\Http\Requests\StoreColaboradorRequest;
 use App\Modules\Personas\Http\Resources\ColaboradorResource;
@@ -362,6 +366,29 @@ class ColaboradorController extends Controller
         return new ColaboradorResource($this->colaboradores->reactivar(
             $this->empresaAutorizadaDelColaborador($request, $colaborador), $colaborador, $datos['motivo'],
         ));
+    }
+
+    /**
+     * Reingreso: vínculo laboral nuevo con la misma persona (no confundir
+     * con reactivar(), que revierte un cese registrado por error).
+     */
+    public function reingresar(ReingresoColaboradorRequest $request, Colaborador $colaborador, RegistrarReingreso $reingreso): ColaboradorResource
+    {
+        return new ColaboradorResource($reingreso->registrar(
+            $this->empresaAutorizadaDelColaborador($request, $colaborador),
+            $colaborador,
+            $request->validated(),
+            (int) $request->user('api')->id,
+        ));
+    }
+
+    /** Confirma, para un año, si el locador presentó la constancia de suspensión de 4ta. */
+    public function confirmarSuspensionRenta4ta(ConfirmarSuspensionRenta4taRequest $request, Colaborador $colaborador, ConfirmarSuspensionRenta4ta $confirmacion): ColaboradorResource
+    {
+        $empresa = $this->empresaAutorizadaDelColaborador($request, $colaborador);
+        $confirmacion->confirmar($empresa, $colaborador, (int) $request->validated('anio'), (bool) $request->validated('presento'), (int) $request->user('api')->id);
+
+        return new ColaboradorResource($this->colaboradores->obtenerDetalle($empresa, $colaborador->refresh()));
     }
 
     public function destroy(Request $request, Colaborador $colaborador): JsonResponse
