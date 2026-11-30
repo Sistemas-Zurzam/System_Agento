@@ -182,7 +182,7 @@ class CalcularReciboHonorarios
             'formula_texto' => $pagoPorHora
                 ? "Clases dictadas en el período: {$pagoPorClases['clases']} clase(s), ".round($pagoPorClases['minutos'] / 60, 2).' hora(s)'
                     .($pagoPorClases['tarifas'] ? ' — tarifa(s) por hora aplicada(s): S/ '.implode(', S/ ', $pagoPorClases['tarifas']) : '')
-                    .($pagoPorClases['clases_tarde'] > 0 ? " — {$pagoPorClases['clases_tarde']} clase(s) con llegada tarde: −20% (descuento S/ {$pagoPorClases['descuento_tardanza']})" : '')
+                    .($pagoPorClases['clases_tarde'] > 0 ? " — {$pagoPorClases['clases_tarde']} clase(s) con llegada tarde: −".implode('% / −', $pagoPorClases['porcentajes_tardanza'])."% (descuento S/ {$pagoPorClases['descuento_tardanza']})" : '')
                 : ($pagoPorDiasPresentes
                 ? "Honorario/30 (".round($honorarioBruto / 30, 2)." × {$asistenciaParaPago['dias_presentes']} día(s) con asistencia presente"
                     .($asistenciaParaPago['fechas_presentes'] ? ' — '.implode(', ', $asistenciaParaPago['fechas_presentes']) : '')

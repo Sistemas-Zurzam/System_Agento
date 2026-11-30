@@ -2,6 +2,7 @@
 
 namespace App\Modules\Integraciones\Application;
 
+use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Integraciones\Domain\CalculadoraPagoClases;
 use App\Modules\Integraciones\Models\ClaseExterna;
 use App\Modules\Personas\Models\Colaborador;
@@ -11,7 +12,7 @@ use Illuminate\Support\Collection;
 
 /**
  * Pone precio a un conjunto de clases dictadas: tarifa por hora de la titular vigente a la fecha de cada clase ×
- * duración de la clase, con un mínimo de una hora, menos el 20% si llegó tarde (reglas en Domain\CalculadoraPagoClases). La tarifa por hora es el «salario» de la remuneración
+ * duración de la clase, con un mínimo de una hora, menos el % de descuento si llegó tarde (reglas en Domain\CalculadoraPagoClases). La tarifa por hora es el «salario» de la remuneración
  * vigente de la titular cuando su modo de cálculo es «por_hora» (se registra en la ficha del colaborador).
  *
  * Lo usan dos consumidores: el panel de clases (para ver el monto estimado de cada clase) y el ciclo mensual de
@@ -21,6 +22,9 @@ class ValorizarClases
 {
     /** Cada clase se paga como mínimo una hora completa: las de 55 minutos valen la tarifa entera. */
     private const MINUTOS_HORA_COMPLETA = 60;
+
+    /** Tolerancia si la empresa no la tiene definida (el DEFAULT de la columna también es 5). */
+    private const TOLERANCIA_DEFECTO_MINUTOS = 5;
 
     public function __construct(private readonly CalculadoraPagoClases $calculadora) {}
 
@@ -33,15 +37,22 @@ class ValorizarClases
      */
     public function ejecutar(Collection $clases, int $empresaId): array
     {
-        // ColaboradorRemuneracion no tiene empresa_id: se limita a colaboradores de la empresa.
-        $idsTitulares = Colaborador::where('empresa_id', $empresaId)
-            ->whereIn('id', $clases->pluck('titular_colaborador_id')->filter()->unique()->all())
+        // ColaboradorRemuneracion no tiene empresa_id: se limita a colaboradores de la empresa. Hacen falta las de las
+        // titulares (tarifa por hora) y las de quienes dictaron (su porcentaje propio de descuento por tardanza).
+        $ids = Colaborador::where('empresa_id', $empresaId)
+            ->whereIn('id', $clases->pluck('titular_colaborador_id')->merge($clases->pluck('ejecutor_colaborador_id'))->filter()->unique()->all())
             ->pluck('id')->all();
-        $remuneraciones = ColaboradorRemuneracion::whereIn('colaborador_id', $idsTitulares)
+        $remuneraciones = ColaboradorRemuneracion::whereIn('colaborador_id', $ids)
             ->orderByDesc('vigencia_desde')->orderByDesc('id')->get()->groupBy('colaborador_id');
+
+        // Regla de tardanza de la empresa (la instructora puede tener su propio porcentaje en su remuneración).
+        $reglaEmpresa = Empresa::whereKey($empresaId)->first(['id', 'pago_clases_descuento_tardanza', 'pago_clases_tolerancia_minutos']);
+        $porcentajeEmpresa = (string) ($reglaEmpresa?->pago_clases_descuento_tardanza ?? CalculadoraPagoClases::DESCUENTO_TARDANZA_DEFECTO);
+        $tolerancia = (int) ($reglaEmpresa?->pago_clases_tolerancia_minutos ?? self::TOLERANCIA_DEFECTO_MINUTOS);
 
         $entrada = [];
         foreach ($clases as $clase) {
+            $propio = $this->vigenteA($remuneraciones->get($clase->ejecutor_colaborador_id), $clase->fecha)?->descuento_tardanza_pct;
             // Una clase observada por otro motivo (DNI desconocido, fuera de periodo, duplicada) no se paga.
             $bloqueada = $clase->observacion !== null && $clase->observacion !== CalculadoraPagoClases::MOTIVO_SIN_TARIFA;
             $entrada[] = [
@@ -50,7 +61,8 @@ class ValorizarClases
                 'ejecutor_id' => $clase->ejecutor_colaborador_id,
                 'tarifa_hora_titular' => $this->tarifaHoraVigente($remuneraciones->get($clase->titular_colaborador_id), $clase->fecha),
                 'minutos' => self::minutosPagados((string) $clase->hora_inicio, (string) $clase->hora_fin),
-                'tarde' => self::llegoTarde((string) $clase->hora_inicio, $clase->hora_llegada !== null ? (string) $clase->hora_llegada : null),
+                'tarde' => self::llegoTarde((string) $clase->hora_inicio, $clase->hora_llegada !== null ? (string) $clase->hora_llegada : null, $tolerancia),
+                'descuento_pct' => $propio !== null ? (string) $propio : $porcentajeEmpresa,
             ];
         }
 
@@ -65,11 +77,21 @@ class ValorizarClases
      */
     private function tarifaHoraVigente(?Collection $remuneraciones, $fecha): ?string
     {
-        $vigente = $remuneraciones?->first(fn (ColaboradorRemuneracion $r) => $r->vigencia_desde->lte($fecha));
+        $vigente = $this->vigenteA($remuneraciones, $fecha);
 
         return $vigente?->modo_calculo_honorarios === 'por_hora' && (float) $vigente->salario > 0
             ? (string) $vigente->salario
             : null;
+    }
+
+    /**
+     * Remuneración vigente a una fecha.
+     *
+     * @param  Collection<int, ColaboradorRemuneracion>|null  $remuneraciones  de la más reciente a la más antigua
+     */
+    private function vigenteA(?Collection $remuneraciones, $fecha): ?ColaboradorRemuneracion
+    {
+        return $remuneraciones?->first(fn (ColaboradorRemuneracion $r) => $r->vigencia_desde->lte($fecha));
     }
 
     /**
@@ -84,10 +106,11 @@ class ValorizarClases
     }
 
     /**
-     * Llegó tarde si marcó su llegada después de la hora de inicio de la clase: sin tolerancia, porque las alumnas no
-     * deben esperar. Una llegada más de 12 horas antes se toma como del día anterior, no como tardanza.
+     * Llegó tarde si marcó su llegada más de `$toleranciaMinutos` después de la hora de inicio de la clase (con 5 de
+     * tolerancia, llegar a los 5 minutos justos no es tarde y a los 6 sí). Una llegada más de 12 horas antes se toma
+     * como del día anterior, no como tardanza.
      */
-    public static function llegoTarde(string $horaInicio, ?string $horaLlegada): bool
+    public static function llegoTarde(string $horaInicio, ?string $horaLlegada, int $toleranciaMinutos = 0): bool
     {
         if ($horaLlegada === null || $horaLlegada === '') {
             return false;
@@ -95,7 +118,7 @@ class ValorizarClases
 
         $retraso = self::minutosEntre($horaInicio, $horaLlegada);
 
-        return $retraso > 0 && $retraso <= 12 * 60;
+        return $retraso > max(0, $toleranciaMinutos) && $retraso <= 12 * 60;
     }
 
     private static function minutosEntre(string $desde, string $hasta): int

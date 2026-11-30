@@ -1,5 +1,5 @@
 import { UploadOutlined } from '@ant-design/icons';
-import { App, Avatar, Button, Form, Input, DatePicker, Modal, Select, Switch, Tabs, Upload } from 'antd';
+import { App, Avatar, Button, Form, Input, InputNumber, DatePicker, Modal, Select, Switch, Tabs, Upload } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { REGIMEN_OPTIONS } from '../constants/regimenLaboral';
@@ -26,6 +26,7 @@ export default function EmpresaFormModal({
   const [subiendoLogo, setSubiendoLogo] = useState(false);
   const regimenLaboral = Form.useWatch('regimen_laboral', form);
   const inscritaRemype = Form.useWatch('inscrita_remype', form);
+  const pagoPorClases = Form.useWatch('pago_por_clases_habilitado', form);
 
   useEffect(() => {
     if (open) {
@@ -48,6 +49,8 @@ export default function EmpresaFormModal({
         descanso_flexible_automatico: initialValues?.descanso_flexible_automatico ?? false,
         bono_asistencia_habilitado: initialValues?.bono_asistencia_habilitado ?? false,
         pago_por_clases_habilitado: initialValues?.pago_por_clases_habilitado ?? false,
+        pago_clases_descuento_tardanza: Number(initialValues?.pago_clases_descuento_tardanza ?? 20),
+        pago_clases_tolerancia_minutos: Number(initialValues?.pago_clases_tolerancia_minutos ?? 5),
         servicio_planilla: initialValues?.servicio_planilla ?? true,
         servicio_reclutamiento: initialValues?.servicio_reclutamiento ?? false,
       });
@@ -235,6 +238,27 @@ export default function EmpresaFormModal({
           >
             <Switch />
           </Form.Item>
+
+          {pagoPorClases && (
+            <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+              <Form.Item
+                label="Descuento por llegar tarde a una clase (%)"
+                name="pago_clases_descuento_tardanza"
+                rules={[{ required: true, message: 'Requerido' }]}
+                extra="Se descuenta de esa clase. Cada instructora puede tener su propio porcentaje en su remuneración; 0 desactiva el descuento."
+              >
+                <InputNumber min={0} max={100} step={1} className="w-full" />
+              </Form.Item>
+              <Form.Item
+                label="Tolerancia (minutos)"
+                name="pago_clases_tolerancia_minutos"
+                rules={[{ required: true, message: 'Requerida' }]}
+                extra="Hasta estos minutos después de la hora de inicio no cuenta como tardanza."
+              >
+                <InputNumber min={0} max={120} step={1} precision={0} className="w-full" />
+              </Form.Item>
+            </div>
+          )}
 
           {inscritaRemype && (
             <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">

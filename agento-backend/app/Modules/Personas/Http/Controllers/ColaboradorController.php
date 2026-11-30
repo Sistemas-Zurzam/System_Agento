@@ -241,6 +241,8 @@ class ColaboradorController extends Controller
             'periodicidad_pago' => ['nullable', Rule::in(['mensual', 'quincenal', 'semanal'])],
             'modo_calculo_honorarios' => ['nullable', Rule::in(['mensual_con_faltas', 'por_dias_presentes', 'por_hora'])],
             'asignacion_familiar' => ['nullable', 'numeric', 'min:0'],
+            // Solo pago por clases: % propio de descuento por llegar tarde a una clase (vacío = el de la empresa).
+            'descuento_tardanza_pct' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'vigencia_desde' => ['required', 'date'],
         ]);
 

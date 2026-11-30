@@ -148,6 +148,9 @@ Endpoints del panel (JWT): `GET /api/clases-externas/lotes`, `GET /api/clases-ex
 ## Reglas de pago por clase (actualización)
 
 - **Hora completa.** Cada clase se paga como mínimo una hora completa a la tarifa por hora de la titular: una clase de 55 minutos (06:00 a 06:55) vale la tarifa entera. Una clase de más de una hora se paga por su duración.
-- **Llegada tarde.** Si el envío trae `hora_llegada` (HH:mm) y es posterior a `hora_inicio`, se descuenta el 20% de esa clase. No hay tolerancia. Sin `hora_llegada` no se descuenta.
+- **Llegada tarde.** Si el envío trae `hora_llegada` (HH:mm) y es posterior a `hora_inicio` por más de la tolerancia, se descuenta un porcentaje de esa clase. Sin `hora_llegada` no se descuenta.
+  - **Por empresa** (Configuración → Empresas, con «Pago por clases» activo): `pago_clases_descuento_tardanza` (por defecto 20) y `pago_clases_tolerancia_minutos` (por defecto 5). Llegar a los 5 minutos justos no es tarde; a los 6 sí.
+  - **Por instructora**: «Descuento por tardanza (%)» en su remuneración por hora. Vacío = el de la empresa; 0 = exonerada. Tiene vigencia e historial como la tarifa, y se toma el vigente a la fecha de cada clase.
+  - La fórmula de la boleta indica cuántas clases fueron tarde, el porcentaje aplicado y el descuento.
 - **Estados.** Se pagan solo las clases `dictada`. `falta`, `programada`, `cancelada` y `sin_confirmar` no se pagan; una clase `sin_confirmar` se paga cuando se reenvía como `dictada`.
 - **Suplencias.** Si una clase llega en dos filas con el mismo `clase_id` (la titular con `falta` y quien la dictó con `dictada`), Agento las une en una sola clase: se paga una vez a quien la dictó con la tarifa de la titular. Dos filas `dictada` con el mismo `clase_id` se rechazan.

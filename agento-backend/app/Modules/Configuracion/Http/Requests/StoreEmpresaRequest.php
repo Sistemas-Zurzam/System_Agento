@@ -37,6 +37,8 @@ class StoreEmpresaRequest extends FormRequest
             'descanso_flexible_automatico' => ['nullable', 'boolean'],
             'bono_asistencia_habilitado' => ['nullable', 'boolean'],
             'pago_por_clases_habilitado' => ['nullable', 'boolean'],
+            'pago_clases_descuento_tardanza' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'pago_clases_tolerancia_minutos' => ['sometimes', 'integer', 'min:0', 'max:120'],
             'servicio_planilla' => ['nullable', 'boolean'],
             'servicio_reclutamiento' => ['nullable', 'boolean'],
         ];

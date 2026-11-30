@@ -32,6 +32,13 @@ class ValorizarClasesTest extends TestCase
         $this->assertFalse(ValorizarClases::llegoTarde('07:00:00', '06:40:00'));
     }
 
+    public function test_la_tolerancia_permite_llegar_unos_minutos_despues_sin_contar_como_tarde(): void
+    {
+        $this->assertFalse(ValorizarClases::llegoTarde('07:00:00', '07:05:00', 5));
+        $this->assertTrue(ValorizarClases::llegoTarde('07:00:00', '07:06:00', 5));
+        $this->assertFalse(ValorizarClases::llegoTarde('07:00:00', '07:10:00', 10));
+    }
+
     public function test_sin_hora_de_llegada_no_hay_tardanza(): void
     {
         $this->assertFalse(ValorizarClases::llegoTarde('07:00:00', null));

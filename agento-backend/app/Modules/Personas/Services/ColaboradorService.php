@@ -449,7 +449,13 @@ class ColaboradorService
             $colaborador->regimen_laboral,
         );
 
+        // Descuento por tardanza propio (pago por clases): si no viene se conserva el vigente; null = el de la empresa.
+        $descuentoTardanza = array_key_exists('descuento_tardanza_pct', $datos) ? $datos['descuento_tardanza_pct'] : $vigente?->descuento_tardanza_pct;
+        $mismoDescuento = ($descuentoTardanza === null && $vigente?->descuento_tardanza_pct === null)
+            || ($descuentoTardanza !== null && $vigente?->descuento_tardanza_pct !== null && (float) $descuentoTardanza === (float) $vigente->descuento_tardanza_pct);
+
         $mismaRemuneracion = $vigente
+            && $mismoDescuento
             && (float) $datos['salario'] === (float) $vigente->salario
             && ($datos['moneda_salario'] ?? $vigente->moneda_salario ?? 'PEN') === $vigente->moneda_salario
             && ($datos['periodicidad_pago'] ?? $vigente->periodicidad_pago ?? 'mensual') === $vigente->periodicidad_pago
@@ -498,6 +504,7 @@ class ColaboradorService
             'periodicidad_pago' => $datos['periodicidad_pago'] ?? $vigente?->periodicidad_pago ?? 'mensual',
             'modo_calculo_honorarios' => $datos['modo_calculo_honorarios'] ?? $vigente?->modo_calculo_honorarios ?? 'mensual_con_faltas',
             'asignacion_familiar' => $datos['asignacion_familiar'] ?? 0,
+            'descuento_tardanza_pct' => $descuentoTardanza,
             'vigencia_desde' => $datos['vigencia_desde'],
         ]);
 

@@ -28,6 +28,8 @@ class UserResource extends JsonResource
                 'nombre_comercial' => $this->empresa->nombre_comercial,
                 'bono_asistencia_habilitado' => $this->empresa->bono_asistencia_habilitado,
                 'pago_por_clases_habilitado' => $this->empresa->pago_por_clases_habilitado,
+                'pago_clases_descuento_tardanza' => $this->empresa->pago_clases_descuento_tardanza,
+                'pago_clases_tolerancia_minutos' => $this->empresa->pago_clases_tolerancia_minutos,
                 'servicios' => $this->empresa->servicios(),
             ],
             'area' => $this->area ? [

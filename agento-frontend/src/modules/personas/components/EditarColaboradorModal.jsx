@@ -72,6 +72,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
       periodicidad_pago: vigente?.periodicidad_pago ?? 'mensual',
       modo_calculo_honorarios: vigente?.modo_calculo_honorarios ?? 'mensual_con_faltas',
       asignacion_familiar: vigente?.asignacion_familiar ?? 0,
+      descuento_tardanza_pct: vigente?.descuento_tardanza_pct != null ? Number(vigente.descuento_tardanza_pct) : null,
       vigencia_desde: vigente?.vigencia_desde ? dayjs(vigente.vigencia_desde) : dayjs(),
       condicion_vigencia_desde: colaborador.condicion_laboral?.vigencia_desde
         ? dayjs(colaborador.condicion_laboral.vigencia_desde)
@@ -82,7 +83,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
 
   const guardar = (values) => {
     const {
-      salario, moneda_salario, periodicidad_pago, modo_calculo_honorarios, asignacion_familiar, vigencia_desde,
+      salario, moneda_salario, periodicidad_pago, modo_calculo_honorarios, asignacion_familiar, descuento_tardanza_pct, vigencia_desde,
       sistema_previsional, afp_id, tipo_comision, cuspp, tiene_suspension_renta_4ta,
       condicion_vigencia_desde,
       ...datosBasicos
@@ -98,6 +99,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
       periodicidad_pago !== (vigente?.periodicidad_pago ?? 'mensual') ||
       modo_calculo_honorarios !== (vigente?.modo_calculo_honorarios ?? 'mensual_con_faltas') ||
       Number(asignacion_familiar ?? 0) !== Number(vigente?.asignacion_familiar ?? 0) ||
+      (esPorHora && (descuento_tardanza_pct ?? null) !== (vigente?.descuento_tardanza_pct != null ? Number(vigente.descuento_tardanza_pct) : null)) ||
       (vigencia_desde?.format('YYYY-MM-DD') ?? '') !== (vigente?.vigencia_desde ?? '');
 
     onGuardar(
@@ -109,7 +111,11 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
         condicion_vigencia_desde: condicion_vigencia_desde?.format('YYYY-MM-DD') ?? dayjs().format('YYYY-MM-DD'),
       },
       remuneracionCambio
-        ? { salario, moneda_salario, periodicidad_pago, modo_calculo_honorarios, asignacion_familiar, vigencia_desde: vigencia_desde?.format('YYYY-MM-DD') ?? dayjs().format('YYYY-MM-DD') }
+        ? {
+            salario, moneda_salario, periodicidad_pago, modo_calculo_honorarios, asignacion_familiar,
+            ...(esPorHora ? { descuento_tardanza_pct: descuento_tardanza_pct ?? null } : {}),
+            vigencia_desde: vigencia_desde?.format('YYYY-MM-DD') ?? dayjs().format('YYYY-MM-DD'),
+          }
         : null,
       // V3 P4/P5 — null cuando el usuario no puede gestionar nómina (la
       // pestaña ni siquiera se renderizó, no hay nada que guardar acá).
@@ -341,6 +347,16 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
                     if (valor === 'por_hora') form.setFieldValue('periodicidad_pago', 'mensual');
                   }}
                 />
+              </Form.Item>
+            )}
+            {esPorHora && (
+              <Form.Item
+                label="Descuento por tardanza (%)"
+                name="descuento_tardanza_pct"
+                extra={`Vacío = el de la empresa (${Number(user?.empresa?.pago_clases_descuento_tardanza ?? 20)}%).`}
+                className="sm:col-span-2"
+              >
+                <InputNumber min={0} max={100} step={1} className="w-full" placeholder="Usar el de la empresa" />
               </Form.Item>
             )}
             <Form.Item label="Asignación familiar" name="asignacion_familiar">
