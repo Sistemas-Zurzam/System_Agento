@@ -11,7 +11,7 @@ use Illuminate\Support\Collection;
 
 /**
  * Pone precio a un conjunto de clases dictadas: tarifa por hora de la titular vigente a la fecha de cada clase ×
- * duración de la clase (reglas en Domain\CalculadoraPagoClases). La tarifa por hora es el «salario» de la remuneración
+ * duración de la clase, con un mínimo de una hora, menos el 20% si llegó tarde (reglas en Domain\CalculadoraPagoClases). La tarifa por hora es el «salario» de la remuneración
  * vigente de la titular cuando su modo de cálculo es «por_hora» (se registra en la ficha del colaborador).
  *
  * Lo usan dos consumidores: el panel de clases (para ver el monto estimado de cada clase) y el ciclo mensual de
@@ -19,6 +19,9 @@ use Illuminate\Support\Collection;
  */
 class ValorizarClases
 {
+    /** Cada clase se paga como mínimo una hora completa: las de 55 minutos valen la tarifa entera. */
+    private const MINUTOS_HORA_COMPLETA = 60;
+
     public function __construct(private readonly CalculadoraPagoClases $calculadora) {}
 
     /**
@@ -46,7 +49,8 @@ class ValorizarClases
                 'estado' => $bloqueada ? 'no_dictada' : $clase->estado,
                 'ejecutor_id' => $clase->ejecutor_colaborador_id,
                 'tarifa_hora_titular' => $this->tarifaHoraVigente($remuneraciones->get($clase->titular_colaborador_id), $clase->fecha),
-                'minutos' => $this->minutos((string) $clase->hora_inicio, (string) $clase->hora_fin),
+                'minutos' => self::minutosPagados((string) $clase->hora_inicio, (string) $clase->hora_fin),
+                'tarde' => self::llegoTarde((string) $clase->hora_inicio, $clase->hora_llegada !== null ? (string) $clase->hora_llegada : null),
             ];
         }
 
@@ -68,12 +72,37 @@ class ValorizarClases
             : null;
     }
 
-    /** Duración de la clase en minutos (0 si la hora de fin no es posterior a la de inicio). */
-    private function minutos(string $horaInicio, string $horaFin): int
+    /**
+     * Minutos que se pagan de una clase: su duración, con un mínimo de una hora completa (0 si la hora de fin no es
+     * posterior a la de inicio: es una clase sin duración válida).
+     */
+    public static function minutosPagados(string $horaInicio, string $horaFin): int
     {
-        $inicio = Carbon::createFromFormat('H:i:s', strlen($horaInicio) === 5 ? $horaInicio.':00' : $horaInicio);
-        $fin = Carbon::createFromFormat('H:i:s', strlen($horaFin) === 5 ? $horaFin.':00' : $horaFin);
+        $minutos = self::minutosEntre($horaInicio, $horaFin);
 
-        return max(0, (int) $inicio->diffInMinutes($fin, false));
+        return $minutos > 0 ? max(self::MINUTOS_HORA_COMPLETA, $minutos) : 0;
+    }
+
+    /**
+     * Llegó tarde si marcó su llegada después de la hora de inicio de la clase: sin tolerancia, porque las alumnas no
+     * deben esperar. Una llegada más de 12 horas antes se toma como del día anterior, no como tardanza.
+     */
+    public static function llegoTarde(string $horaInicio, ?string $horaLlegada): bool
+    {
+        if ($horaLlegada === null || $horaLlegada === '') {
+            return false;
+        }
+
+        $retraso = self::minutosEntre($horaInicio, $horaLlegada);
+
+        return $retraso > 0 && $retraso <= 12 * 60;
+    }
+
+    private static function minutosEntre(string $desde, string $hasta): int
+    {
+        $inicio = Carbon::createFromFormat('H:i:s', strlen($desde) === 5 ? $desde.':00' : $desde);
+        $fin = Carbon::createFromFormat('H:i:s', strlen($hasta) === 5 ? $hasta.':00' : $hasta);
+
+        return (int) $inicio->diffInMinutes($fin, false);
     }
 }

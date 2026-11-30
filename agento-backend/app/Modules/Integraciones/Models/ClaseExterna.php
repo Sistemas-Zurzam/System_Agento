@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'lote_id', 'empresa_id', 'clase_id', 'fecha', 'hora_inicio', 'hora_fin', 'tipo_clase', 'sede', 'estado',
     'motivo_suplencia', 'titular_dni', 'titular_nombre', 'titular_colaborador_id',
-    'ejecutor_dni', 'ejecutor_nombre', 'ejecutor_colaborador_id', 'observacion', 'tarifa_aplicada', 'monto',
+    'ejecutor_dni', 'ejecutor_nombre', 'ejecutor_colaborador_id', 'observacion', 'tarifa_aplicada', 'monto', 'hora_llegada',
 ])]
 class ClaseExterna extends Model
 {
@@ -27,7 +27,10 @@ class ClaseExterna extends Model
 
     public const NO_DICTADA = 'no_dictada';
 
-    public const ESTADOS = [self::DICTADA, self::CANCELADA_ESTUDIO, self::NO_DICTADA];
+    /** La clase figura pero aún no se confirmó que se dictó: no se paga hasta que llegue como «dictada». */
+    public const SIN_CONFIRMAR = 'sin_confirmar';
+
+    public const ESTADOS = [self::DICTADA, self::CANCELADA_ESTUDIO, self::NO_DICTADA, self::SIN_CONFIRMAR];
 
     protected $table = 'clases_externas';
 

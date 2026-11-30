@@ -123,6 +123,7 @@ class RecibirClasesExternas
             'fecha' => $clase['fecha'],
             'hora_inicio' => $clase['hora_inicio'],
             'hora_fin' => $clase['hora_fin'],
+            'hora_llegada' => $clase['hora_llegada'] ?? null,
             'tipo_clase' => $clase['tipo_clase'] ?? null,
             'sede' => $clase['sede'] ?? null,
             'estado' => $clase['estado'],

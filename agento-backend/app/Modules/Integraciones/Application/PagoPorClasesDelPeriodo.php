@@ -22,7 +22,7 @@ class PagoPorClasesDelPeriodo
     public function __construct(private readonly ValorizarClases $valorizar) {}
 
     /**
-     * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int}
+     * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int, clases_tarde: int, descuento_tardanza: string}
      */
     public function ejecutar(Colaborador $colaborador, string $fechaInicio, string $fechaFin): array
     {
@@ -50,11 +50,13 @@ class PagoPorClasesDelPeriodo
                 if ($fila['tarifa'] === null) {
                     continue;
                 }
-                $minutos += (int) round((strtotime((string) $clase->hora_fin) - strtotime((string) $clase->hora_inicio)) / 60);
+                $minutos += ValorizarClases::minutosPagados((string) $clase->hora_inicio, (string) $clase->hora_fin);
                 $tarifas[$fila['tarifa']] = true;
             }
 
             $acumulado = $calculo['por_colaborador'][$colaborador->id] ?? ['clases' => 0, 'bruto' => '0.00'];
+
+            $tardanzas = $calculo['tardanzas'][$colaborador->id] ?? ['clases' => 0, 'descuento' => '0.00'];
 
             return [
                 'monto' => $acumulado['bruto'],
@@ -62,6 +64,8 @@ class PagoPorClasesDelPeriodo
                 'minutos' => $minutos,
                 'tarifas' => array_map('strval', array_keys($tarifas)),
                 'sin_tarifa' => $sinTarifa,
+                'clases_tarde' => $tardanzas['clases'],
+                'descuento_tardanza' => $tardanzas['descuento'],
             ];
         });
     }
