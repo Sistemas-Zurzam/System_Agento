@@ -140,6 +140,17 @@ class ClasesExternasFirmeStudioTest extends TestCase
         $this->assertSame(0, LoteClasesExternas::withoutGlobalScopes()->count());
     }
 
+    public function test_acepta_el_token_como_authorization_bearer(): void
+    {
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->token])
+            ->postJson(self::URL, $this->envio([$this->clase()]))
+            ->assertCreated();
+
+        $this->withHeaders(['Authorization' => 'Bearer agt_inventado'])
+            ->postJson(self::URL, $this->envio([$this->clase()]))
+            ->assertStatus(401);
+    }
+
     public function test_una_empresa_sin_pago_por_clases_habilitado_no_recibe_clases(): void
     {
         $this->empresa->update(['pago_por_clases_habilitado' => false]);
