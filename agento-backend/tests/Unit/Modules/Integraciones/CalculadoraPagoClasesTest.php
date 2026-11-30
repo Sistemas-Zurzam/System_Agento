@@ -29,7 +29,21 @@ class CalculadoraPagoClasesTest extends TestCase
         $this->assertSame('37.50', $r['clases']['B']['monto']);
         $this->assertArrayNotHasKey('descuento', $r['clases']['B']);
         $this->assertSame(['clases' => 2, 'bruto' => '67.50'], $r['por_colaborador'][self::LUCHITA]);
-        $this->assertSame([self::LUCHITA => ['clases' => 1, 'descuento' => '7.50']], $r['tardanzas']);
+        $this->assertSame([self::LUCHITA => ['clases' => 1, 'descuento' => '7.50', 'porcentajes' => ['20.00']]], $r['tardanzas']);
+    }
+
+    public function test_el_porcentaje_de_descuento_viene_en_cada_clase(): void
+    {
+        $r = (new CalculadoraPagoClases)->calcular([
+            array_merge($this->clase('A', 'dictada', self::LUCHITA, '60.00'), ['tarde' => true, 'descuento_pct' => '10.00']),
+            array_merge($this->clase('B', 'dictada', self::LUCHITA, '60.00'), ['tarde' => true, 'descuento_pct' => '50.00']),
+            array_merge($this->clase('C', 'dictada', self::LUCHITA, '60.00'), ['tarde' => true, 'descuento_pct' => '0.00']),
+        ]);
+
+        $this->assertSame('54.00', $r['clases']['A']['monto']);
+        $this->assertSame('30.00', $r['clases']['B']['monto']);
+        $this->assertSame('60.00', $r['clases']['C']['monto']);
+        $this->assertSame(['clases' => 2, 'descuento' => '36.00', 'porcentajes' => ['10.00', '50.00']], $r['tardanzas'][self::LUCHITA]);
     }
 
     public function test_la_clase_sin_confirmar_no_se_paga_ni_se_descuenta(): void

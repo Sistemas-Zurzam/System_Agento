@@ -198,6 +198,45 @@ class ClasesDictadasEnCicloTest extends TestCase
         $this->assertStringContainsString('12.00', $honorario['formula_texto']);
     }
 
+    public function test_la_tolerancia_de_la_empresa_y_el_porcentaje_propio_de_la_instructora_mandan_sobre_el_descuento(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->tarifa($this->pepita, '60.00');
+        $enTolerancia = array_replace($this->clase('CL-1', 'luchita', 'luchita'), ['hora_inicio' => '07:00', 'hora_fin' => '07:55', 'hora_llegada' => '07:05']);
+        $tarde = array_replace($this->clase('CL-2', 'luchita', 'luchita'), ['hora_inicio' => '08:00', 'hora_fin' => '08:55', 'hora_llegada' => '08:06']);
+        $tardePepita = array_replace($this->clase('CL-3', 'pepita', 'pepita'), ['hora_inicio' => '09:00', 'hora_fin' => '09:55', 'hora_llegada' => '09:06']);
+        $this->recibir([$enTolerancia, $tarde, $tardePepita]);
+
+        // Empresa: 20% y 5 minutos. Llegar a los 5 minutos justos no es tarde; a los 6 sí.
+        $this->assertEquals(108.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+
+        // Luchita tiene su propio porcentaje (50%); Pepita sigue con el de la empresa, que ahora es 10%.
+        $this->luchita->remuneraciones()->update(['descuento_tardanza_pct' => '50']);
+        $this->empresa->update(['pago_clases_descuento_tardanza' => 10]);
+
+        $luchita = $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO');
+        $this->assertEquals(90.0, $luchita['monto']);   // 60 + (60 − 50%)
+        $this->assertStringContainsString('−50%', $luchita['formula_texto']);
+        $pepita = $this->linea($this->recibo($this->pepita)['ingresos'], 'HONORARIO_BRUTO');
+        $this->assertEquals(54.0, $pepita['monto']);   // 60 − 10%
+
+        // Una tolerancia mayor deja sin descuento la llegada de 6 minutos.
+        $this->empresa->update(['pago_clases_tolerancia_minutos' => 10]);
+        $this->assertEquals(120.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_un_porcentaje_de_cero_exonera_a_la_instructora_del_descuento(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->luchita->remuneraciones()->update(['descuento_tardanza_pct' => '0']);
+        $this->recibir([array_replace($this->clase('CL-1', 'luchita', 'luchita'), ['hora_llegada' => '07:30'])]);
+
+        $honorario = $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO');
+
+        $this->assertEquals(60.0, $honorario['monto']);
+        $this->assertStringNotContainsString('llegada tarde', $honorario['formula_texto']);
+    }
+
     public function test_las_clases_sin_confirmar_no_se_pagan(): void
     {
         $this->tarifa($this->luchita, '60.00');

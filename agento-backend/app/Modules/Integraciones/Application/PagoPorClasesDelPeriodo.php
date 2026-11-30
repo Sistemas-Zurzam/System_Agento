@@ -22,7 +22,7 @@ class PagoPorClasesDelPeriodo
     public function __construct(private readonly ValorizarClases $valorizar) {}
 
     /**
-     * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int, clases_tarde: int, descuento_tardanza: string}
+     * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int, clases_tarde: int, descuento_tardanza: string, porcentajes_tardanza: list<string>}
      */
     public function ejecutar(Colaborador $colaborador, string $fechaInicio, string $fechaFin): array
     {
@@ -56,7 +56,7 @@ class PagoPorClasesDelPeriodo
 
             $acumulado = $calculo['por_colaborador'][$colaborador->id] ?? ['clases' => 0, 'bruto' => '0.00'];
 
-            $tardanzas = $calculo['tardanzas'][$colaborador->id] ?? ['clases' => 0, 'descuento' => '0.00'];
+            $tardanzas = $calculo['tardanzas'][$colaborador->id] ?? ['clases' => 0, 'descuento' => '0.00', 'porcentajes' => []];
 
             return [
                 'monto' => $acumulado['bruto'],
@@ -66,6 +66,8 @@ class PagoPorClasesDelPeriodo
                 'sin_tarifa' => $sinTarifa,
                 'clases_tarde' => $tardanzas['clases'],
                 'descuento_tardanza' => $tardanzas['descuento'],
+                // Porcentajes distintos aplicados (sin ceros sobrantes: "20", "12.5"), para el texto de la fórmula.
+                'porcentajes_tardanza' => array_map(fn (string $p) => rtrim(rtrim($p, '0'), '.'), $tardanzas['porcentajes']),
             ];
         });
     }
