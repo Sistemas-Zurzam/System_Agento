@@ -140,6 +140,52 @@ class ClasesExternasFirmeStudioTest extends TestCase
         $this->assertSame(0, LoteClasesExternas::withoutGlobalScopes()->count());
     }
 
+    public function test_una_clase_reemplazada_llega_en_dos_filas_y_se_une_en_una_sola_suplencia(): void
+    {
+        $base = ['fecha' => '2026-11-10', 'hora_inicio' => '08:00', 'hora_fin' => '08:55', 'tipo_clase' => 'power-mat', 'sede' => 'Firme Studio'];
+        $cuerpo = [
+            'referencia' => 'FIRME-2026-11', 'periodo_inicio' => '2026-11-01', 'periodo_fin' => '2026-11-30',
+            'clases' => [
+                // Titular que faltó + quien la suplió, con el mismo clase_id.
+                $base + ['clase_id' => 'CL-200', 'dni' => '11111111', 'nombre' => 'Luchita Gómez', 'estado' => 'falta', 'hora_llegada' => null],
+                $base + ['clase_id' => 'CL-200', 'dni' => '22222222', 'nombre' => 'Pepita Pérez', 'estado' => 'dictada', 'hora_llegada' => '08:00'],
+                // Nadie la dictó: dos filas «falta» quedan en una sola clase sin pagar.
+                $base + ['clase_id' => 'CL-230', 'dni' => '11111111', 'nombre' => 'Luchita Gómez', 'estado' => 'falta'],
+                $base + ['clase_id' => 'CL-230', 'dni' => '22222222', 'nombre' => 'Pepita Pérez', 'estado' => 'falta'],
+                $base + ['clase_id' => 'CL-300', 'dni' => '11111111', 'nombre' => 'Luchita Gómez', 'estado' => 'sin_confirmar'],
+            ],
+        ];
+
+        $this->enviar($cuerpo)->assertCreated()
+            ->assertJsonPath('total_clases', 3)
+            ->assertJsonPath('total_observadas', 0);
+
+        $suplencia = ClaseExterna::where('clase_id', 'CL-200')->firstOrFail();
+        $this->assertSame(ClaseExterna::DICTADA, $suplencia->estado);
+        $this->assertSame($this->luchita->id, $suplencia->titular_colaborador_id);
+        $this->assertSame($this->pepita->id, $suplencia->ejecutor_colaborador_id);
+        $this->assertTrue($suplencia->esSuplencia());
+
+        $this->assertSame(ClaseExterna::NO_DICTADA, ClaseExterna::where('clase_id', 'CL-230')->firstOrFail()->estado);
+        $this->assertSame(ClaseExterna::SIN_CONFIRMAR, ClaseExterna::where('clase_id', 'CL-300')->firstOrFail()->estado);
+        $this->assertSame(3, ClaseExterna::count());
+    }
+
+    public function test_dos_filas_dictadas_con_el_mismo_clase_id_se_rechazan_para_no_pagar_dos_veces(): void
+    {
+        $base = ['fecha' => '2026-11-10', 'hora_inicio' => '08:00', 'hora_fin' => '08:55', 'estado' => 'dictada', 'clase_id' => 'CL-500'];
+        $cuerpo = [
+            'referencia' => 'FIRME-2026-11', 'periodo_inicio' => '2026-11-01', 'periodo_fin' => '2026-11-30',
+            'clases' => [
+                $base + ['dni' => '11111111', 'nombre' => 'Luchita Gómez'],
+                $base + ['dni' => '22222222', 'nombre' => 'Pepita Pérez'],
+            ],
+        ];
+
+        $this->enviar($cuerpo)->assertStatus(422);
+        $this->assertSame(0, ClaseExterna::count());
+    }
+
     public function test_acepta_el_token_como_authorization_bearer(): void
     {
         $this->withHeaders(['Authorization' => 'Bearer '.$this->token])

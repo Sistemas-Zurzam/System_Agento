@@ -27,7 +27,10 @@ class ClaseExterna extends Model
 
     public const NO_DICTADA = 'no_dictada';
 
-    public const ESTADOS = [self::DICTADA, self::CANCELADA_ESTUDIO, self::NO_DICTADA];
+    /** La clase figura pero aún no se confirmó que se dictó: no se paga hasta que llegue como «dictada». */
+    public const SIN_CONFIRMAR = 'sin_confirmar';
+
+    public const ESTADOS = [self::DICTADA, self::CANCELADA_ESTUDIO, self::NO_DICTADA, self::SIN_CONFIRMAR];
 
     protected $table = 'clases_externas';
 
