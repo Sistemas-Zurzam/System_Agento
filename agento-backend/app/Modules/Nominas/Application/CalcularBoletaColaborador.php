@@ -760,6 +760,14 @@ class CalcularBoletaColaborador
      */
     private function verificarRolRotativoCompleto(Colaborador $colaborador, string $fechaInicio, string $fechaFin, $resultados): void
     {
+        // La boleta del mes de cese ya se prorratea hasta el último día del
+        // vínculo. Un rol rotativo pendiente no debe impedir pagar los días
+        // trabajados de quien ya cesó; los resultados existentes conservan
+        // sus efectos reales (faltas, tardanzas y horas extra aprobadas).
+        if ($colaborador->fecha_cese !== null) {
+            return;
+        }
+
         $esRotativo = ColaboradorHorarioAsignacion::where('colaborador_id', $colaborador->id)
             ->whereDate('vigencia_desde', '<=', $fechaFin)
             ->where(fn ($query) => $query->whereNull('vigencia_hasta')->orWhereDate('vigencia_hasta', '>=', $fechaInicio))
