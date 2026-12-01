@@ -10,7 +10,11 @@ const CONCEPTOS_REGISTRABLES = [
   { codigo: 'ADELANTO_SUELDO', nombre: 'Adelanto de sueldo', tipo: 'egreso' },
   { codigo: 'DESCUENTO_ERROR_OPERATIVO', nombre: 'Descuento por error operativo', tipo: 'egreso' },
   { codigo: 'DESCUENTO_COMPRA_MERCADERIA', nombre: 'Descuento por compra de mercadería', tipo: 'egreso' },
+  { codigo: 'DESCUENTO_TARDANZA_CLASES', nombre: 'Descuento por tardanza en clases', tipo: 'egreso' },
 ];
+
+// Solo se ofrecen en empresas con «Pago por clases habilitado» (Firme Studio).
+const CONCEPTOS_PAGO_POR_CLASES = ['DESCUENTO_TARDANZA_CLASES'];
 
 // Demasiado genéricos para PLAME (Tabla 22) por sí solos — exigen elegir
 // una clasificación concreta ya definida en Catálogos SUNAT.
@@ -24,7 +28,7 @@ const CONCEPTOS_CON_DEFINICION = ['BONIFICACION', 'BONO_NO_REMUNERATIVO'];
  * siempre el catálogo, nunca este formulario.
  *
  * Para locadores, el backend limita los ingresos a adicionales de servicio`r`n * (comisiones/bonificaciones) y permite también los descuentos operativos.`r`n * Los conceptos exclusivos de planilla dependiente siguen sujetos a sus`r`n * reglas y clasificaciones PLAME.`r`n */
-export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpdate, onDelete, loading, colaborador, conceptos, conceptosLoading, catalogo, esHonorarios }) {
+export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpdate, onDelete, loading, colaborador, conceptos, conceptosLoading, catalogo, esHonorarios, pagoPorClases = false }) {
   const [form] = Form.useForm();
   const [tipoSeleccionado, setTipoSeleccionado] = useState(null);
   const [editandoId, setEditandoId] = useState(null);
@@ -88,7 +92,8 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
   };
 
   const opcionesDisponibles = CONCEPTOS_REGISTRABLES
-    .filter((c) => catalogo.some((k) => k.codigo === c.codigo));
+    .filter((c) => catalogo.some((k) => k.codigo === c.codigo))
+    .filter((c) => pagoPorClases || !CONCEPTOS_PAGO_POR_CLASES.includes(c.codigo));
   const codigoSeleccionado = Form.useWatch('codigo', form);
   const esOtroConceptoPlame = codigoSeleccionado === 'BONO_NO_REMUNERATIVO';
 
