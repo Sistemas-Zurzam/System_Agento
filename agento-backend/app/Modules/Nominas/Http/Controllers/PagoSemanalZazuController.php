@@ -8,6 +8,7 @@ use App\Modules\Configuracion\Models\EmpresaCuentaBancaria;
 use App\Modules\Nominas\Models\PagoSemanalLote;
 use App\Modules\Nominas\Models\PagoSemanalLoteDetalle;
 use App\Modules\Nominas\Services\PagoSemanalZazuService;
+use App\Modules\Nominas\Services\ReportePagoSemanalZazuService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -61,6 +62,18 @@ class PagoSemanalZazuController extends Controller
             ...$this->lote($lote),
             'detalles' => $lote->detalles->map(fn (PagoSemanalLoteDetalle $d) => $this->detalle($d))->values(),
         ]]);
+    }
+
+    /** Reporte de sustento del lote (Excel o PDF). Solo lectura: no cambia estados. */
+    public function reporte(Request $request, PagoSemanalLote $lote, string $formato, ReportePagoSemanalZazuService $reportes): Response
+    {
+        $this->autorizar($request, $lote);
+        $esPdf = $formato === 'pdf';
+
+        return response($esPdf ? $reportes->pdf($lote) : $reportes->excel($lote), 200, [
+            'Content-Type' => $esPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$reportes->nombreArchivo($lote, $esPdf ? 'pdf' : 'xlsx').'"',
+        ]);
     }
 
     public function aprobar(Request $request, PagoSemanalLote $lote): JsonResponse

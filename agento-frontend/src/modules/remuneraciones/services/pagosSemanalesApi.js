@@ -17,15 +17,24 @@ export const pagosSemanalesApi = {
   pagar: (id, referenciaPago) => api.post(`/pagos-semanales/${id}/pagar`, { referencia_pago: referenciaPago || null }).then(datos),
   descargarBbva: async (lote) => {
     const respuesta = await api.post(`/pagos-semanales/${lote.id}/bbva-netcash/exportar`, {}, { responseType: 'blob' });
-    const disposicion = respuesta.headers['content-disposition'] || '';
-    const nombre = /filename="([^"]+)"/.exec(disposicion)?.[1] || `BBVA_NETCASH_4TA_${lote.semana_iso}.txt`;
-    const enlace = document.createElement('a');
-    const objeto = URL.createObjectURL(respuesta.data);
-    enlace.href = objeto;
-    enlace.download = nombre;
-    document.body.appendChild(enlace);
-    enlace.click();
-    enlace.remove();
-    URL.revokeObjectURL(objeto);
+    guardarArchivo(respuesta, `BBVA_NETCASH_4TA_${lote.semana_iso}.txt`);
+  },
+  /** Reporte de sustento del lote: formato 'xlsx' o 'pdf'. */
+  descargarReporte: async (lote, formato) => {
+    const respuesta = await api.get(`/pagos-semanales/${lote.id}/reporte/${formato}`, { responseType: 'blob' });
+    guardarArchivo(respuesta, `REPORTE_PAGO_SEMANAL_${lote.semana_iso}.${formato}`);
   },
 };
+
+function guardarArchivo(respuesta, nombreAlterno) {
+  const disposicion = respuesta.headers['content-disposition'] || '';
+  const nombre = /filename="([^"]+)"/.exec(disposicion)?.[1] || nombreAlterno;
+  const enlace = document.createElement('a');
+  const objeto = URL.createObjectURL(respuesta.data);
+  enlace.href = objeto;
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(objeto);
+}
