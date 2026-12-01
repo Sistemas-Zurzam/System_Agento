@@ -34,7 +34,7 @@ class PagoPorClasesDelPeriodo
                     ->where('estado', ClaseExterna::SIN_CONFIRMAR)
                     ->whereHas('confirmacion', fn ($f) => $f->whereNull('revertida_at'))))
                 ->whereBetween('fecha', [$fechaInicio, $fechaFin])
-                ->where(fn ($q) => $q->whereNull('observacion')->orWhere('observacion', CalculadoraPagoClases::MOTIVO_SIN_TARIFA))
+                ->where(fn ($q) => $q->whereNull('observacion')->orWhereIn('observacion', CalculadoraPagoClases::MOTIVOS_SIN_TARIFA))
                 ->whereHas('lote', fn ($q) => $q->where('estado', '!=', LoteClasesExternas::ANULADO))
                 ->orderBy('fecha')->orderBy('hora_inicio')
                 ->get();
@@ -46,7 +46,7 @@ class PagoPorClasesDelPeriodo
             $sinTarifa = 0;
             foreach ($clases as $clase) {
                 $fila = $calculo['clases'][$clase->clase_id];
-                if ($fila['motivo'] === CalculadoraPagoClases::MOTIVO_SIN_TARIFA) {
+                if (CalculadoraPagoClases::esMotivoSinTarifa($fila['motivo'])) {
                     $sinTarifa++;
 
                     continue;

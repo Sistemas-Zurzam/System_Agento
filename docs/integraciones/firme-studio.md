@@ -83,7 +83,7 @@ Una clase queda **observada** (sin bloquear al resto) si: el DNI de la titular o
 Además del contrato completo, el endpoint acepta el formato que envía Firme Studio: por clase `dni` y `nombre` planos, `estado` `dictada` o `cancelada`, y campos extra como `asistentes` (se ignoran). Agento lo traduce antes de validar:
 
 - `dni`/`nombre` = la instructora que **realmente dictó** la clase (confirmado por Firme Studio).
-- Si la clase la **suplió** otra persona, Firme Studio envía además `dni_titular` y `nombre_titular` (la instructora asignada originalmente). Sin esos campos, la titular es la misma persona y no hay suplencia. El pago es para quien dictó, con la tarifa por hora de la titular (ver «Cómo se calcula el pago»).
+- Si la clase la **suplió** otra persona, Firme Studio envía además `dni_titular` y `nombre_titular` (la instructora asignada originalmente). Sin esos campos, la titular es la misma persona y no hay suplencia. El pago es para quien dictó, con **su propia** tarifa por hora (ver «Reglas de pago por clase»).
 - En una clase no dictada (`cancelada`/`no_dictada`), `dni` es la instructora asignada.
 - `cancelada` se trata como `cancelada_estudio` (no se paga, igual que `no_dictada`).
 
@@ -147,10 +147,10 @@ Endpoints del panel (JWT): `GET /api/clases-externas/lotes`, `GET /api/clases-ex
 
 ## Reglas de pago por clase (actualización)
 
-- **Hora completa.** Cada clase se paga como mínimo una hora completa a la tarifa por hora de la titular: una clase de 55 minutos (06:00 a 06:55) vale la tarifa entera. Una clase de más de una hora se paga por su duración.
+- **Hora completa.** Cada clase se paga como mínimo una hora completa a la tarifa por hora de quien la dictó: una clase de 55 minutos (06:00 a 06:55) vale la tarifa entera. Una clase de más de una hora se paga por su duración.
 - **Llegada tarde.** Si el envío trae `hora_llegada` (HH:mm) y es posterior a `hora_inicio` por más de la tolerancia, se descuenta un porcentaje de esa clase. Sin `hora_llegada` no se descuenta.
   - **Por empresa** (Configuración → Empresas, con «Pago por clases» activo): `pago_clases_descuento_tardanza` (por defecto 20) y `pago_clases_tolerancia_minutos` (por defecto 5). Llegar a los 5 minutos justos no es tarde; a los 6 sí. Opcionalmente `pago_clases_descuento_desde` (fecha): las clases anteriores a ella no se descuentan por tardanza; vacío = rige para todas.
   - **Por instructora**: «Descuento por tardanza (%)» en su remuneración por hora. Vacío = el de la empresa; 0 = exonerada. Tiene vigencia e historial como la tarifa, y se toma el vigente a la fecha de cada clase.
   - La fórmula de la boleta indica cuántas clases fueron tarde, el porcentaje aplicado y el descuento.
 - **Estados.** Se pagan solo las clases `dictada`. `falta`, `programada`, `cancelada` y `sin_confirmar` no se pagan; una clase `sin_confirmar` se paga cuando se reenvía como `dictada` **o cuando se confirma a mano en Agento**. Esa confirmación (panel «Clases externas» → Revisar lote → «Confirmar», permiso `nominas.calcular`, motivo obligatorio) se guarda aparte, por `clase_id`, en `clases_externas_confirmaciones`: sobrevive al reenvío del lote, queda con quién y por qué, y se puede revertir (`DELETE /api/clases-externas/clases/{clase}/confirmacion`) mientras el lote no esté aprobado, pagado ni anulado. La clase se paga a su titular con su tarifa, sin descuento por tardanza (no hay hora de llegada). Si luego Firme la envía como `dictada`, manda lo que informa Firme.
-- **Suplencias.** Si una clase llega en dos filas con el mismo `clase_id` (la titular con `falta` y quien la dictó con `dictada`), Agento las une en una sola clase: se paga una vez a quien la dictó con la tarifa de la titular. Dos filas `dictada` con el mismo `clase_id` se rechazan.
+- **Suplencias.** Si una clase llega en dos filas con el mismo `clase_id` (la titular con `falta` y quien la dictó con `dictada`), Agento las une en una sola clase: se paga una vez a quien la dictó **con su propia tarifa** (desde diciembre de 2026: reemplazar no cambia el monto; antes se usaba la de la titular). La titular que faltó no cobra esa clase. Dos filas `dictada` con el mismo `clase_id` se rechazan.
