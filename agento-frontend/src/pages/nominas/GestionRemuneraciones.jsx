@@ -1457,6 +1457,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
         conceptosLoading={conceptosPeriodoLoading}
         catalogo={catalogoConceptos}
         esHonorarios={conceptoEsHonorarios}
+        pagoPorClases={!!user?.empresa?.pago_por_clases_habilitado}
       />
 
       <AgregarHorasExtraBoletaModal
