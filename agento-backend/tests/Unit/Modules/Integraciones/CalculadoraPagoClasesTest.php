@@ -14,7 +14,7 @@ class CalculadoraPagoClasesTest extends TestCase
 
     private function clase(string $id, string $estado, ?int $ejecutor, ?string $tarifaHoraTitular, int $minutos = 60): array
     {
-        return ['clase_id' => $id, 'estado' => $estado, 'ejecutor_id' => $ejecutor, 'tarifa_hora_titular' => $tarifaHoraTitular, 'minutos' => $minutos];
+        return ['clase_id' => $id, 'estado' => $estado, 'ejecutor_id' => $ejecutor, 'tarifa_hora' => $tarifaHoraTitular, 'minutos' => $minutos];
     }
 
     public function test_llegar_tarde_descuenta_el_20_por_ciento_de_esa_clase(): void
@@ -100,14 +100,14 @@ class CalculadoraPagoClasesTest extends TestCase
         $this->assertSame([], $r['por_colaborador']);
     }
 
-    public function test_la_suplente_cobra_la_tarifa_de_la_titular(): void
+    public function test_la_suplente_cobra_su_propia_tarifa(): void
     {
-        // Luchita (80) está enferma y la suple Pepita (60): Pepita cobra 80, no 60.
-        $r = (new CalculadoraPagoClases)->calcular([$this->clase('A', 'dictada', self::PEPITA, '80.00')]);
+        // Luchita (80) está enferma y la suple Pepita (60): Pepita cobra 60, su propia tarifa (reemplazar no cambia el monto).
+        $r = (new CalculadoraPagoClases)->calcular([$this->clase('A', 'dictada', self::PEPITA, '60.00')]);
 
-        $this->assertSame('80.00', $r['clases']['A']['monto']);
+        $this->assertSame('60.00', $r['clases']['A']['monto']);
         $this->assertArrayNotHasKey(self::LUCHITA, $r['por_colaborador']);
-        $this->assertSame(['clases' => 1, 'bruto' => '80.00'], $r['por_colaborador'][self::PEPITA]);
+        $this->assertSame(['clases' => 1, 'bruto' => '60.00'], $r['por_colaborador'][self::PEPITA]);
     }
 
     public function test_acumula_clases_propias_y_suplencias_de_la_misma_instructora(): void

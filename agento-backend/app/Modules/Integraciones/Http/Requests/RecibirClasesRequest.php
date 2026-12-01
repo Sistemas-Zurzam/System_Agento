@@ -56,7 +56,7 @@ class RecibirClasesRequest extends FormRequest
     /**
      * Una clase reemplazada llega como varias filas con el mismo `clase_id`: la titular que no la dictó (p. ej. «falta»)
      * y quien la dictó («dictada»). Se une en UNA sola clase: la que dictó, con la titular como `dni_titular`. Así se paga
-     * una sola vez y a la tarifa de la titular. Si ninguna fila está dictada, queda una sola fila (no se paga). Si más de
+     * una sola vez y con la tarifa de quien dictó. Si ninguna fila está dictada, queda una sola fila (no se paga). Si más de
      * una está «dictada» no se adivina cuál es la real: se dejan todas y la validación `distinct` rechaza el envío, para
      * no pagar dos veces la misma clase.
      *

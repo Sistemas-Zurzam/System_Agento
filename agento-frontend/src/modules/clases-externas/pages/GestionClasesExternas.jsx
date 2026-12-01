@@ -140,7 +140,7 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
           </Space>
 
           {lote.total_observadas > 0 && (
-            <Alert type="warning" showIcon message={`${lote.total_observadas} clase(s) con observaciones: no se pagan hasta corregirlas (por ejemplo, registrando la tarifa por hora de la instructora titular) y recalcular.`} />
+            <Alert type="warning" showIcon message={`${lote.total_observadas} clase(s) con observaciones: no se pagan hasta corregirlas (por ejemplo, registrando la tarifa por hora de la instructora que dictó la clase) y recalcular.`} />
           )}
 
           {sinConfirmar > 0 && (

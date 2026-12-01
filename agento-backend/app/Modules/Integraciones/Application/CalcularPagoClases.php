@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
  * titular × duración (ver ValorizarClases). No paga nada: el pago real se calcula en el ciclo mensual de Nóminas
  * («Ciclos y cálculos»), que vuelve a valorizar las clases del período con las tarifas vigentes.
  *
- * Una clase queda «observada» si no se pudo valorizar: sin tarifa por hora vigente de la titular. Las observaciones de
+ * Una clase queda «observada» si no se pudo valorizar: sin tarifa por hora vigente de quien la dictó. Las observaciones de
  * la recepción (DNI desconocido, fuera de periodo, duplicada) se conservan. Re-ejecutable mientras el lote no esté
  * anulado.
  */
@@ -44,7 +44,7 @@ class CalcularPagoClases
             $observacion = $clase->observacion;
             if ($fila['motivo'] === CalculadoraPagoClases::MOTIVO_SIN_TARIFA && $observacion === null) {
                 $observacion = CalculadoraPagoClases::MOTIVO_SIN_TARIFA;
-            } elseif ($fila['motivo'] === null && $observacion === CalculadoraPagoClases::MOTIVO_SIN_TARIFA) {
+            } elseif ($fila['motivo'] === null && CalculadoraPagoClases::esMotivoSinTarifa($observacion)) {
                 $observacion = null;
             }
             $clase->update(['monto' => $fila['monto'], 'tarifa_aplicada' => $fila['tarifa'], 'observacion' => $observacion]);

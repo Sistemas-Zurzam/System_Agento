@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Confirma (o revierte la confirmación de) una clase que el sistema externo informa «sin confirmar»: la instructora la
  * dictó pero recepción no marcó su llegada. Con la confirmación, el ciclo de Nóminas la paga a la titular con la misma
- * regla de las demás (tarifa de la titular × duración, sin descuento por tardanza porque no hay hora de llegada).
+ * regla de las demás (tarifa de la instructora × duración, sin descuento por tardanza porque no hay hora de llegada).
  *
  * La confirmación se guarda por `clase_id` del proveedor, no por la fila del lote: si el proveedor reenvía el lote, la
  * confirmación sigue vigente mientras la clase continúe «sin confirmar»; si llega «dictada», deja de importar. Se exige
@@ -71,7 +71,7 @@ class ConfirmarClaseExterna
         if ($clase->titular_colaborador_id === null) {
             throw ValidationException::withMessages(['clase' => 'La instructora titular no corresponde a ningún colaborador: no hay a quién pagar la clase.']);
         }
-        if ($clase->observacion !== null && $clase->observacion !== CalculadoraPagoClases::MOTIVO_SIN_TARIFA) {
+        if ($clase->observacion !== null && ! CalculadoraPagoClases::esMotivoSinTarifa($clase->observacion)) {
             throw ValidationException::withMessages(['clase' => "La clase tiene una observación que la deja fuera del pago: {$clase->observacion}"]);
         }
     }

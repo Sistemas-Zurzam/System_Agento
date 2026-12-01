@@ -12,9 +12,9 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Pone precio a un conjunto de clases dictadas: tarifa por hora de la titular vigente a la fecha de cada clase ×
+ * Pone precio a un conjunto de clases dictadas: tarifa por hora de quien la dictó (aunque haya suplido a otra) vigente a la fecha de cada clase ×
  * duración de la clase, con un mínimo de una hora, menos el % de descuento si llegó tarde (reglas en Domain\CalculadoraPagoClases). La tarifa por hora es el «salario» de la remuneración
- * vigente de la titular cuando su modo de cálculo es «por_hora» (se registra en la ficha del colaborador).
+ * vigente de la instructora cuando su modo de cálculo es «por_hora» (se registra en la ficha del colaborador).
  *
  * Lo usan dos consumidores: el panel de clases (para ver el monto estimado de cada clase) y el ciclo mensual de
  * Nóminas, a través de PagoPorClasesDelPeriodo.
@@ -65,12 +65,13 @@ class ValorizarClases
             $ejecutorId = $confirmada ? $clase->titular_colaborador_id : $clase->ejecutor_colaborador_id;
             $propio = $this->vigenteA($remuneraciones->get($ejecutorId), $clase->fecha)?->descuento_tardanza_pct;
             // Una clase observada por otro motivo (DNI desconocido, fuera de periodo, duplicada) no se paga.
-            $bloqueada = $clase->observacion !== null && $clase->observacion !== CalculadoraPagoClases::MOTIVO_SIN_TARIFA;
+            $bloqueada = $clase->observacion !== null && ! CalculadoraPagoClases::esMotivoSinTarifa($clase->observacion);
             $entrada[] = [
                 'clase_id' => $clase->clase_id,
                 'estado' => $bloqueada ? 'no_dictada' : ($confirmada ? ClaseExterna::DICTADA : $clase->estado),
                 'ejecutor_id' => $ejecutorId,
-                'tarifa_hora_titular' => $this->tarifaHoraVigente($remuneraciones->get($clase->titular_colaborador_id), $clase->fecha),
+                // Se paga con la tarifa de quien dictó (también si suplió a otra): reemplazar no cambia el monto.
+                'tarifa_hora' => $this->tarifaHoraVigente($remuneraciones->get($ejecutorId), $clase->fecha),
                 'minutos' => self::minutosPagados((string) $clase->hora_inicio, (string) $clase->hora_fin),
                 'tarde' => ($descuentoDesde === null || $clase->fecha->gte($descuentoDesde))
                     && self::llegoTarde((string) $clase->hora_inicio, $clase->hora_llegada !== null ? (string) $clase->hora_llegada : null, $tolerancia),
@@ -82,7 +83,7 @@ class ValorizarClases
     }
 
     /**
-     * Tarifa por hora de la titular a la fecha de la clase: el salario de su remuneración vigente ese día, solo si esa
+     * Tarifa por hora de la instructora a la fecha de la clase: el salario de su remuneración vigente ese día, solo si esa
      * remuneración está en modo «por_hora». Si la vigente es de otro tipo (p. ej. mensual) no hay tarifa por hora.
      *
      * @param  Collection<int, ColaboradorRemuneracion>|null  $remuneraciones  de la más reciente a la más antigua

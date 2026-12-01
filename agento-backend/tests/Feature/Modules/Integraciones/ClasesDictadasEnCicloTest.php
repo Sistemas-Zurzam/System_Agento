@@ -23,8 +23,8 @@ use Tymon\JWTAuth\Facades\JWTAuth;
 
 /**
  * Clases dictadas (Firme Studio) pagadas desde el ciclo mensual de Nóminas: la tarifa por hora es el salario de la
- * remuneración «Por hora» de la instructora titular; el honorario del período es la suma de lo que valen las clases que
- * dictó (tarifa de la titular × duración). El panel de clases solo revisa lotes: no paga.
+ * remuneración «Por hora» de la instructora; el honorario del período es la suma de lo que valen las clases que
+ * dictó (su propia tarifa × duración, también cuando suple a otra). El panel de clases solo revisa lotes: no paga.
  */
 class ClasesDictadasEnCicloTest extends TestCase
 {
@@ -148,7 +148,7 @@ class ClasesDictadasEnCicloTest extends TestCase
         $this->tarifa($this->pepita, '60.00');
 
         return $this->recibir([
-            $this->clase('CL-1', 'luchita', 'pepita'),   // suplencia: Pepita cobra 80 (tarifa de la titular)
+            $this->clase('CL-1', 'luchita', 'pepita'),   // suplencia: Pepita cobra 60 (su propia tarifa, no la de Luchita)
             $this->clase('CL-2', 'pepita', 'pepita'),    // propia: 60
             $this->clase('CL-3', 'luchita', 'luchita', 'cancelada_estudio'),
         ]);
@@ -174,10 +174,10 @@ class ClasesDictadasEnCicloTest extends TestCase
         $recibo = $this->recibo($this->pepita);
 
         $honorario = $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO');
-        $this->assertEquals(140.0, $honorario['monto']);   // 80 (suplencia a tarifa de Luchita) + 60 (propia)
+        $this->assertEquals(120.0, $honorario['monto']);   // 60 (suplencia, su propia tarifa) + 60 (propia)
         $this->assertStringContainsString('2 clase(s)', $honorario['formula_texto']);
         $this->assertEquals(0.0, $this->linea($recibo['egresos'], 'RETENCION_RENTA_4TA')['monto']);
-        $this->assertEquals(140.0, $recibo['neto_a_pagar']);
+        $this->assertEquals(120.0, $recibo['neto_a_pagar']);
         $this->assertSame('recibos-honorarios-v4-por-hora', $recibo['snapshot_reglas_version']);
     }
 
@@ -394,15 +394,28 @@ class ClasesDictadasEnCicloTest extends TestCase
         $this->assertEquals(60.0, $this->linea($this->recibo($this->pepita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
     }
 
-    public function test_las_clases_cuya_titular_no_tiene_tarifa_por_hora_no_se_pagan_y_se_avisa(): void
+    public function test_la_suplente_cobra_su_tarifa_aunque_la_titular_no_tenga_tarifa_por_hora(): void
     {
-        $this->tarifa($this->pepita, '60.00');   // Luchita (titular) SIN tarifa por hora
+        $this->tarifa($this->pepita, '60.00');   // Luchita (titular) SIN tarifa por hora: no hace falta, cobra quien dictó
         $this->recibir([$this->clase('CL-1', 'luchita', 'pepita'), $this->clase('CL-2', 'pepita', 'pepita')]);
 
         $recibo = $this->recibo($this->pepita);
 
-        $this->assertEquals(60.0, $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO')['monto']);
-        $this->assertStringContainsString('1 clase(s)', implode(' ', $recibo['alertas']));
+        $this->assertEquals(120.0, $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO')['monto']);
+        $this->assertStringNotContainsString('sin tarifa', mb_strtolower(implode(' ', $recibo['alertas'])));
+    }
+
+    public function test_cada_suplente_cobra_su_propia_tarifa_y_no_la_de_la_titular(): void
+    {
+        $this->tarifa($this->luchita, '80.00');
+        $this->tarifa($this->pepita, '60.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'pepita'),   // Pepita cubre a Luchita: 60
+            $this->clase('CL-2', 'pepita', 'luchita'),   // Luchita cubre a Pepita: 80
+        ]);
+
+        $this->assertEquals(60.0, $this->linea($this->recibo($this->pepita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+        $this->assertEquals(80.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
     }
 
     public function test_por_hora_no_genera_descuentos_ni_horas_extra_sobre_la_tarifa(): void
@@ -453,18 +466,18 @@ class ClasesDictadasEnCicloTest extends TestCase
 
         $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $this->headers())->assertOk()
             ->assertJsonPath('data.estado', 'recibido')
-            ->assertJsonPath('data.total_estimado', 140);
+            ->assertJsonPath('data.total_estimado', 120);
 
         $suplida = ClaseExterna::where('clase_id', 'CL-1')->firstOrFail();
-        $this->assertSame('80.00', $suplida->monto);
-        $this->assertSame('80.00', $suplida->tarifa_aplicada);
+        $this->assertSame('60.00', $suplida->monto);
+        $this->assertSame('60.00', $suplida->tarifa_aplicada);
         $this->assertSame('0.00', ClaseExterna::where('clase_id', 'CL-3')->firstOrFail()->monto);
     }
 
     public function test_el_panel_marca_observada_una_clase_sin_tarifa_y_la_corrige_al_cargarla(): void
     {
-        $this->tarifa($this->pepita, '60.00');   // Luchita (titular) SIN tarifa
-        $lote = $this->recibir([$this->clase('CL-1', 'luchita', 'pepita'), $this->clase('CL-2', 'pepita', 'pepita')]);
+        $this->tarifa($this->pepita, '60.00');   // Luchita (quien dicta CL-1) SIN tarifa
+        $lote = $this->recibir([$this->clase('CL-1', 'luchita', 'luchita'), $this->clase('CL-2', 'pepita', 'pepita')]);
         $h = $this->headers();
 
         $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $h)->assertOk()->assertJsonPath('data.estado', 'observado');

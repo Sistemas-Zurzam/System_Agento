@@ -6,18 +6,30 @@ namespace App\Modules\Integraciones\Domain;
  * Regla de pago por clase (pura: sin base de datos ni HTTP). Los importes se manejan como cadenas con
  * bcmath, nunca como float, para que el total de las clases coincida al centavo con lo que luego se abona.
  *
- *  - Una clase «dictada» se paga a QUIEN LA DICTÓ con la tarifa POR HORA de la TITULAR vigente a la fecha de la
- *    clase (si la titular la dicta, su propia tarifa; si la suple otra, la de la titular), multiplicada por la
- *    duración de la clase. Redondeo al centavo, medio hacia arriba.
+ *  - Una clase «dictada» se paga a QUIEN LA DICTÓ con SU PROPIA tarifa POR HORA vigente a la fecha de la clase
+ *    (también cuando suple a otra instructora: reemplazar no cambia el monto), multiplicada por la duración de
+ *    la clase. Redondeo al centavo, medio hacia arriba.
  *  - «cancelada_estudio», «no_dictada» y «sin_confirmar» no se pagan.
  *  - Si la instructora que dictó llegó tarde a la clase (`tarde`), se descuenta de ESA clase el porcentaje `descuento_pct`
  *    (20 si no viene). La tolerancia se resuelve antes, al decidir `tarde`.
- *  - Una clase dictada cuya titular no tiene tarifa por hora, o sin duración válida, no se puede pagar: se
+ *  - Una clase dictada cuya instructora no tiene tarifa por hora, o sin duración válida, no se puede pagar: se
  *    reporta con motivo.
  */
 final class CalculadoraPagoClases
 {
-    public const MOTIVO_SIN_TARIFA = 'La instructora titular no tiene tarifa por hora vigente a la fecha de la clase.';
+    public const MOTIVO_SIN_TARIFA = 'La instructora que dictó la clase no tiene tarifa por hora vigente a la fecha de la clase.';
+
+    /** Texto anterior (cuando se pagaba con la tarifa de la titular): las observaciones ya guardadas lo conservan. */
+    public const MOTIVOS_SIN_TARIFA = [
+        self::MOTIVO_SIN_TARIFA,
+        'La instructora titular no tiene tarifa por hora vigente a la fecha de la clase.',
+    ];
+
+    /** ¿La observación guardada en la clase es la de «sin tarifa» (con el texto actual o el anterior)? */
+    public static function esMotivoSinTarifa(?string $observacion): bool
+    {
+        return $observacion !== null && in_array($observacion, self::MOTIVOS_SIN_TARIFA, true);
+    }
 
     /** Porcentaje de descuento si la entrada no trae uno (el de la empresa o el propio de la instructora lo reemplazan). */
     public const DESCUENTO_TARDANZA_DEFECTO = '20';
@@ -25,7 +37,7 @@ final class CalculadoraPagoClases
     public const MOTIVO_SIN_DURACION = 'La clase no tiene una duración válida (la hora de fin debe ser posterior a la de inicio).';
 
     /**
-     * @param  list<array{clase_id: string, estado: string, ejecutor_id: ?int, tarifa_hora_titular: ?string, minutos: int, tarde?: bool, descuento_pct?: string}>  $clases
+     * @param  list<array{clase_id: string, estado: string, ejecutor_id: ?int, tarifa_hora: ?string, minutos: int, tarde?: bool, descuento_pct?: string}>  $clases
      * @return array{
      *     clases: array<string, array{monto: string, tarifa: ?string, motivo: ?string, descuento?: string}>,
      *     por_colaborador: array<int, array{clases: int, bruto: string}>,
@@ -51,7 +63,7 @@ final class CalculadoraPagoClases
                 continue;
             }
 
-            $tarifa = $clase['tarifa_hora_titular'];
+            $tarifa = $clase['tarifa_hora'];
             if ($tarifa === null) {
                 $resultado[$clase['clase_id']] = ['monto' => '0.00', 'tarifa' => null, 'motivo' => self::MOTIVO_SIN_TARIFA];
 

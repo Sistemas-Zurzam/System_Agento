@@ -11,8 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Clase dictada informada por un sistema externo. Guarda quién era la titular y quién la dictó: la
- * suplencia es que sean distintas (la tarifa que se pagará es la de la titular; eso se calcula en una fase
- * posterior, aquí solo se recibe y se identifica a las personas por DNI).
+ * suplencia es que sean distintas (se paga a quien la dictó con su propia tarifa; el cálculo está en
+ * ValorizarClases, aquí solo se recibe y se identifica a las personas por DNI).
  */
 #[ScopedBy([EmpresaScope::class])]
 #[Fillable([
