@@ -5,6 +5,7 @@ namespace App\Modules\Nominas\Jobs;
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Nominas\Models\CicloRemunerativo;
 use App\Modules\Nominas\Services\BoletaService;
+use App\Modules\Nominas\Support\ParametrosVigentesResolver;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -34,6 +35,10 @@ class CalcularPlanillaJob implements ShouldQueue
 
     public function handle(BoletaService $boletas): void
     {
+        // Los trabajadores de cola viven entre jobs: descartar parámetros
+        // resueltos antes de que se editaran sus valores o vigencias.
+        ParametrosVigentesResolver::limpiarCache();
+
         $empresa = Empresa::findOrFail($this->empresaId);
         $ciclo = CicloRemunerativo::findOrFail($this->cicloId);
 
