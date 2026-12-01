@@ -58,24 +58,6 @@ class BoletaService
         if ($ciclo->estado !== 'calculado' || $ciclo->calculo_estado === 'en_proceso') {
             throw ValidationException::withMessages(['estado' => 'Las horas extra se pueden agregar a ciclos calculados que no estén recalculándose.']);
         }
-        if ($ciclo->requiere_recalculo) {
-            $ultimaCorridaCubreCambios = $ciclo->calculo_estado === 'completado'
-                && $ciclo->calculo_finalizado_at
-                && (! $ciclo->recalculo_detectado_at || $ciclo->calculo_finalizado_at->greaterThanOrEqualTo($ciclo->recalculo_detectado_at))
-                && empty($ciclo->calculo_resultado['omitidas'] ?? []);
-
-            if (! $ultimaCorridaCubreCambios) {
-                throw ValidationException::withMessages(['estado' => 'El ciclo tiene cambios pendientes de recalcular. Recalcula la planilla antes de agregar horas extra manuales.']);
-            }
-
-            // Compatibilidad con ciclos recalculados antes de que el proceso
-            // limpiara esta marca automáticamente.
-            $ciclo->update([
-                'requiere_recalculo' => false,
-                'recalculo_motivo' => null,
-                'recalculo_detectado_at' => null,
-            ]);
-        }
         if ((int) $colaborador->empresa_id !== (int) $empresa->id) {
             throw ValidationException::withMessages(['colaborador_id' => 'El colaborador no pertenece a la empresa del ciclo.']);
         }
@@ -90,6 +72,20 @@ class BoletaService
                 ->lockForUpdate()->first();
             if (! $boleta || $boleta->estado !== 'calculada') {
                 throw ValidationException::withMessages(['boleta' => 'La boleta debe estar calculada y aún no aprobada para agregar horas extra.']);
+            }
+            if ($ciclo->requiere_recalculo) {
+                $ultimaCorridaVigente = $ciclo->calculo_estado === 'completado'
+                    && $ciclo->calculo_finalizado_at
+                    && (! $ciclo->recalculo_detectado_at
+                        || $ciclo->calculo_finalizado_at->greaterThanOrEqualTo($ciclo->recalculo_detectado_at));
+                $colaboradorOmitido = collect($ciclo->calculo_resultado['omitidas'] ?? [])
+                    ->contains(fn (array $omitida) => (int) $omitida['colaborador_id'] === (int) $colaborador->id);
+                $boletaVigente = $boleta->calculado_at
+                    && (! $ciclo->recalculo_detectado_at
+                        || $boleta->calculado_at->greaterThanOrEqualTo($ciclo->recalculo_detectado_at));
+                if (! $ultimaCorridaVigente || $colaboradorOmitido || ! $boletaVigente) {
+                    throw ValidationException::withMessages(['estado' => 'La boleta de este colaborador tiene cambios pendientes de recalcular. Recalcula la planilla antes de agregar horas extra manuales.']);
+                }
             }
 
             $horaExtra = AsistenciaHoraExtra::withoutGlobalScopes()
