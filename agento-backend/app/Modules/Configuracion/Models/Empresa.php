@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'pago_por_clases_habilitado',
     'pago_clases_descuento_tardanza',
     'pago_clases_tolerancia_minutos',
+    'pago_clases_descuento_desde',
     'servicio_planilla',
     'servicio_reclutamiento',
 ])]
@@ -63,6 +64,7 @@ class Empresa extends Model
             'pago_por_clases_habilitado' => 'boolean',
             'pago_clases_descuento_tardanza' => 'decimal:2',
             'pago_clases_tolerancia_minutos' => 'integer',
+            'pago_clases_descuento_desde' => 'date',
             'servicio_planilla' => 'boolean',
             'servicio_reclutamiento' => 'boolean',
             'inscrita_remype' => 'boolean',

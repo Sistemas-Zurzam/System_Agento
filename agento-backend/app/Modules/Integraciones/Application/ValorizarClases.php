@@ -5,6 +5,7 @@ namespace App\Modules\Integraciones\Application;
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Integraciones\Domain\CalculadoraPagoClases;
 use App\Modules\Integraciones\Models\ClaseExterna;
+use App\Modules\Integraciones\Models\ConfirmacionClaseExterna;
 use App\Modules\Personas\Models\Colaborador;
 use App\Modules\Personas\Models\ColaboradorRemuneracion;
 use Carbon\Carbon;
@@ -46,22 +47,33 @@ class ValorizarClases
             ->orderByDesc('vigencia_desde')->orderByDesc('id')->get()->groupBy('colaborador_id');
 
         // Regla de tardanza de la empresa (la instructora puede tener su propio porcentaje en su remuneración).
-        $reglaEmpresa = Empresa::whereKey($empresaId)->first(['id', 'pago_clases_descuento_tardanza', 'pago_clases_tolerancia_minutos']);
+        $reglaEmpresa = Empresa::whereKey($empresaId)->first(['id', 'pago_clases_descuento_tardanza', 'pago_clases_tolerancia_minutos', 'pago_clases_descuento_desde']);
+        // Las clases anteriores a esta fecha no se descuentan por tardanza (null = rige para todas).
+        $descuentoDesde = $reglaEmpresa?->pago_clases_descuento_desde;
         $porcentajeEmpresa = (string) ($reglaEmpresa?->pago_clases_descuento_tardanza ?? CalculadoraPagoClases::DESCUENTO_TARDANZA_DEFECTO);
         $tolerancia = (int) ($reglaEmpresa?->pago_clases_tolerancia_minutos ?? self::TOLERANCIA_DEFECTO_MINUTOS);
 
+        // Clases «sin confirmar» que se confirmaron a mano en Agento: se pagan a la titular como dictadas.
+        $confirmadas = ConfirmacionClaseExterna::where('empresa_id', $empresaId)
+            ->whereNull('revertida_at')
+            ->whereIn('clase_id', $clases->pluck('clase_id')->all())
+            ->pluck('clase_id')->flip();
+
         $entrada = [];
         foreach ($clases as $clase) {
-            $propio = $this->vigenteA($remuneraciones->get($clase->ejecutor_colaborador_id), $clase->fecha)?->descuento_tardanza_pct;
+            $confirmada = $clase->estado === ClaseExterna::SIN_CONFIRMAR && $confirmadas->has($clase->clase_id);
+            $ejecutorId = $confirmada ? $clase->titular_colaborador_id : $clase->ejecutor_colaborador_id;
+            $propio = $this->vigenteA($remuneraciones->get($ejecutorId), $clase->fecha)?->descuento_tardanza_pct;
             // Una clase observada por otro motivo (DNI desconocido, fuera de periodo, duplicada) no se paga.
             $bloqueada = $clase->observacion !== null && $clase->observacion !== CalculadoraPagoClases::MOTIVO_SIN_TARIFA;
             $entrada[] = [
                 'clase_id' => $clase->clase_id,
-                'estado' => $bloqueada ? 'no_dictada' : $clase->estado,
-                'ejecutor_id' => $clase->ejecutor_colaborador_id,
+                'estado' => $bloqueada ? 'no_dictada' : ($confirmada ? ClaseExterna::DICTADA : $clase->estado),
+                'ejecutor_id' => $ejecutorId,
                 'tarifa_hora_titular' => $this->tarifaHoraVigente($remuneraciones->get($clase->titular_colaborador_id), $clase->fecha),
                 'minutos' => self::minutosPagados((string) $clase->hora_inicio, (string) $clase->hora_fin),
-                'tarde' => self::llegoTarde((string) $clase->hora_inicio, $clase->hora_llegada !== null ? (string) $clase->hora_llegada : null, $tolerancia),
+                'tarde' => ($descuentoDesde === null || $clase->fecha->gte($descuentoDesde))
+                    && self::llegoTarde((string) $clase->hora_inicio, $clase->hora_llegada !== null ? (string) $clase->hora_llegada : null, $tolerancia),
                 'descuento_pct' => $propio !== null ? (string) $propio : $porcentajeEmpresa,
             ];
         }

@@ -27,8 +27,12 @@ class PagoPorClasesDelPeriodo
     public function ejecutar(Colaborador $colaborador, string $fechaInicio, string $fechaFin): array
     {
         return EmpresaContext::como($colaborador->empresa_id, function () use ($colaborador, $fechaInicio, $fechaFin): array {
-            $clases = ClaseExterna::where('ejecutor_colaborador_id', $colaborador->id)
-                ->where('estado', ClaseExterna::DICTADA)
+            // Las dictadas por ella, más las «sin confirmar» de las que es titular y que se confirmaron a mano en Agento.
+            $clases = ClaseExterna::where(fn ($q) => $q
+                ->where(fn ($d) => $d->where('ejecutor_colaborador_id', $colaborador->id)->where('estado', ClaseExterna::DICTADA))
+                ->orWhere(fn ($c) => $c->where('titular_colaborador_id', $colaborador->id)
+                    ->where('estado', ClaseExterna::SIN_CONFIRMAR)
+                    ->whereHas('confirmacion', fn ($f) => $f->whereNull('revertida_at'))))
                 ->whereBetween('fecha', [$fechaInicio, $fechaFin])
                 ->where(fn ($q) => $q->whereNull('observacion')->orWhere('observacion', CalculadoraPagoClases::MOTIVO_SIN_TARIFA))
                 ->whereHas('lote', fn ($q) => $q->where('estado', '!=', LoteClasesExternas::ANULADO))

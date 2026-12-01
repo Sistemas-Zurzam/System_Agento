@@ -1,5 +1,5 @@
 import { ReloadOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Descriptions, Drawer, Empty, Input, Select, Skeleton, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Descriptions, Drawer, Empty, Input, Select, Skeleton, Space, Table, Tag, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 import { clasesExternasApi } from '../services/clasesExternasApi';
@@ -80,7 +80,49 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
     });
   };
 
+  // Confirmar a mano una clase «sin confirmar» (la instructora sí la dictó) o revertir esa confirmación.
+  const pedirMotivo = ({ titulo, descripcion, okText, danger, accion, exito }) => {
+    let motivo = '';
+    modal.confirm({
+      title: titulo,
+      content: (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-gray-500">{descripcion}</p>
+          <Input.TextArea rows={3} maxLength={500} placeholder="Motivo (obligatorio, mínimo 5 caracteres)" onChange={(e) => { motivo = e.target.value; }} />
+        </div>
+      ),
+      okText,
+      okButtonProps: { danger },
+      cancelText: 'Cancelar',
+      onOk: () => {
+        if (motivo.trim().length < 5) {
+          message.warning('Indica el motivo (mínimo 5 caracteres).');
+          return Promise.reject(new Error('motivo'));
+        }
+        return ejecutar(() => accion(motivo.trim()), exito);
+      },
+    });
+  };
+
+  const confirmarClase = (c) => pedirMotivo({
+    titulo: `Confirmar clase del ${dayjs(c.fecha).format('DD/MM')} ${c.hora_inicio}`,
+    descripcion: `${c.titular} dictó esta clase aunque recepción no marcó su llegada. Se pagará a su tarifa, sin descuento por tardanza.`,
+    okText: 'Confirmar clase',
+    accion: (motivo) => clasesExternasApi.confirmarClase(c.id, motivo),
+    exito: 'Clase confirmada.',
+  });
+
+  const revertirClase = (c) => pedirMotivo({
+    titulo: 'Revertir confirmación',
+    descripcion: 'La clase volverá a estar sin confirmar y dejará de pagarse.',
+    okText: 'Revertir',
+    danger: true,
+    accion: (motivo) => clasesExternasApi.revertirConfirmacion(c.id, motivo),
+    exito: 'Confirmación revertida.',
+  });
+
   const editable = lote && ['recibido', 'observado'].includes(lote.estado);
+  const sinConfirmar = lote ? lote.clases.filter((c) => c.estado === 'sin_confirmar' && !c.confirmada_en_agento).length : 0;
 
   return (
     <Drawer title={lote ? `Lote ${lote.referencia}` : 'Lote'} open={abierto} onClose={onCerrar} width={920} destroyOnHidden>
@@ -101,6 +143,10 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
             <Alert type="warning" showIcon message={`${lote.total_observadas} clase(s) con observaciones: no se pagan hasta corregirlas (por ejemplo, registrando la tarifa por hora de la instructora titular) y recalcular.`} />
           )}
 
+          {sinConfirmar > 0 && (
+            <Alert type="info" showIcon message={`${sinConfirmar} clase(s) sin confirmar: no se pagan. Si la instructora sí la dictó, confírmala con su motivo (o pide a recepción que la confirme en el sistema externo y reenvíen el lote).`} />
+          )}
+
           <Descriptions size="small" column={3} bordered>
             <Descriptions.Item label="Periodo">{periodo(lote)}</Descriptions.Item>
             <Descriptions.Item label="Estado"><TagEstado estado={lote.estado} /></Descriptions.Item>
@@ -115,10 +161,26 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
               { title: 'Clase', dataIndex: 'tipo_clase', render: (v, c) => `${v ?? '—'}${c.sede ? ` · ${c.sede}` : ''}` },
               { title: 'Titular', dataIndex: 'titular' },
               { title: 'Dictó', dataIndex: 'dicto', render: (v, c) => (v ? <>{v}{c.suplencia && <Tag color="purple" className="ml-1">Suplencia</Tag>}</> : '—') },
-              { title: 'Estado', dataIndex: 'estado' },
+              {
+                title: 'Estado',
+                dataIndex: 'estado',
+                render: (v, c) => (c.confirmada_en_agento ? (
+                  <Tooltip title={`${c.confirmacion?.por ?? 'Usuario'}: ${c.confirmacion?.motivo ?? ''}`}>
+                    <Tag color="green" bordered={false}>Confirmada en Agento</Tag>
+                  </Tooltip>
+                ) : v),
+              },
               { title: 'Tarifa por hora', dataIndex: 'tarifa_aplicada', align: 'right', render: (v) => (v === null ? '—' : soles(v)) },
               { title: 'Monto estimado', dataIndex: 'monto', align: 'right', render: soles },
               { title: 'Observación', dataIndex: 'observacion', render: (v) => (v ? <Tag color="orange" bordered={false}>{v}</Tag> : '—') },
+              ...(editable && permisos.calcular ? [{
+                title: '',
+                render: (_, c) => {
+                  if (c.confirmada_en_agento) return <Button size="small" danger onClick={() => revertirClase(c)}>Revertir</Button>;
+                  if (c.estado === 'sin_confirmar') return <Button size="small" type="primary" onClick={() => confirmarClase(c)}>Confirmar</Button>;
+                  return null;
+                },
+              }] : []),
             ]}
           />
         </Space>

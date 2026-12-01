@@ -38,6 +38,7 @@ class EmpresaResource extends JsonResource
             'pago_por_clases_habilitado' => $this->pago_por_clases_habilitado,
             'pago_clases_descuento_tardanza' => $this->pago_clases_descuento_tardanza,
             'pago_clases_tolerancia_minutos' => $this->pago_clases_tolerancia_minutos,
+            'pago_clases_descuento_desde' => $this->pago_clases_descuento_desde?->toDateString(),
             'servicio_planilla' => $this->servicio_planilla,
             'servicio_reclutamiento' => $this->servicio_reclutamiento,
             // Un administrador global opera como Administrador en TODAS las
