@@ -1,5 +1,5 @@
 import { CheckOutlined, DownloadOutlined, DollarOutlined, ExclamationCircleOutlined, LeftOutlined, ReloadOutlined, RightOutlined, RollbackOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Button, DatePicker, Empty, Input, Select, Skeleton, Space, Table, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, DatePicker, Dropdown, Empty, Input, Select, Skeleton, Space, Table, Tag, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 import { pagosSemanalesApi } from '../services/pagosSemanalesApi';
@@ -256,6 +256,14 @@ function LotePanel({ loteId, onCambio, permisos }) {
           <span className="text-gray-500">Enviado por {lote.enviado_por || '—'}{lote.envios > 1 ? ` · envío ${lote.envios}` : ''}</span>
         </div>
         <Space wrap>
+          <Dropdown
+            menu={{
+              items: [{ key: 'xlsx', label: 'Excel (.xlsx)' }, { key: 'pdf', label: 'PDF' }],
+              onClick: ({ key }) => ejecutar('reporte', () => pagosSemanalesApi.descargarReporte(lote, key)),
+            }}
+          >
+            <Button icon={<DownloadOutlined />} loading={accion === 'reporte'}>Reporte</Button>
+          </Dropdown>
           {permisos.puedeCalcular && porAprobar && (
             <Tooltip title="Vuelve a cruzar DNI, periodicidad, cuentas y retención con los datos actuales de los colaboradores">
               <Button icon={<ReloadOutlined />} loading={accion === 'revalidar'} onClick={() => ejecutar('revalidar', () => pagosSemanalesApi.revalidar(lote.id), 'Revalidado.')}>Revalidar</Button>

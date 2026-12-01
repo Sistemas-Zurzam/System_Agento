@@ -395,6 +395,7 @@ Route::middleware('jwt')->group(function () {
     // mensual). Ver PagoSemanalZazuService.
     Route::get('/pagos-semanales', [PagoSemanalZazuController::class, 'index'])->middleware('permiso:nominas.ver');
     Route::get('/pagos-semanales/{lote}', [PagoSemanalZazuController::class, 'show'])->middleware('permiso:nominas.ver');
+    Route::get('/pagos-semanales/{lote}/reporte/{formato}', [PagoSemanalZazuController::class, 'reporte'])->whereIn('formato', ['xlsx', 'pdf'])->middleware('permiso:nominas.ver');
     Route::post('/pagos-semanales/{lote}/revalidar', [PagoSemanalZazuController::class, 'revalidar'])->middleware('permiso:nominas.calcular');
     Route::post('/pagos-semanales/{lote}/observar', [PagoSemanalZazuController::class, 'observar'])->middleware('permiso:nominas.aprobar');
     Route::post('/pagos-semanales/{lote}/aprobar', [PagoSemanalZazuController::class, 'aprobar'])->middleware('permiso:nominas.aprobar');
