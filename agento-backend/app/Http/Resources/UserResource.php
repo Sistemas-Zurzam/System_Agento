@@ -30,6 +30,7 @@ class UserResource extends JsonResource
                 'pago_por_clases_habilitado' => $this->empresa->pago_por_clases_habilitado,
                 'pago_clases_descuento_tardanza' => $this->empresa->pago_clases_descuento_tardanza,
                 'pago_clases_tolerancia_minutos' => $this->empresa->pago_clases_tolerancia_minutos,
+                'pago_clases_descuento_desde' => $this->empresa->pago_clases_descuento_desde?->toDateString(),
                 'servicios' => $this->empresa->servicios(),
             ],
             'area' => $this->area ? [

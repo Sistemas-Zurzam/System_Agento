@@ -44,6 +44,7 @@ class UpdateEmpresaRequest extends FormRequest
             // Columnas NOT NULL con default: si vienen, deben traer un valor (no null).
             'pago_clases_descuento_tardanza' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'pago_clases_tolerancia_minutos' => ['sometimes', 'integer', 'min:0', 'max:120'],
+            'pago_clases_descuento_desde' => ['nullable', 'date_format:Y-m-d'],
             'servicio_planilla' => ['nullable', 'boolean'],
             'servicio_reclutamiento' => ['nullable', 'boolean'],
         ];

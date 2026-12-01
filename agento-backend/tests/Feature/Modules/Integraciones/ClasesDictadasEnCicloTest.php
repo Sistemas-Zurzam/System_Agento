@@ -225,6 +225,21 @@ class ClasesDictadasEnCicloTest extends TestCase
         $this->assertEquals(120.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
     }
 
+    public function test_las_clases_anteriores_a_la_fecha_de_inicio_del_descuento_no_se_descuentan(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $antes = array_replace($this->clase('CL-1', 'luchita', 'luchita'), ['fecha' => '2026-11-14', 'hora_llegada' => '07:30']);
+        $desde = array_replace($this->clase('CL-2', 'luchita', 'luchita'), ['fecha' => '2026-11-16', 'hora_llegada' => '07:30']);
+        $this->recibir([$antes, $desde]);
+
+        // Sin fecha de inicio el descuento rige para ambas: 48 + 48.
+        $this->assertEquals(96.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+
+        // Desde el 16: la del 14 no se descuenta (60) y la del 16 sí (48).
+        $this->empresa->update(['pago_clases_descuento_desde' => '2026-11-16']);
+        $this->assertEquals(108.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
     public function test_un_porcentaje_de_cero_exonera_a_la_instructora_del_descuento(): void
     {
         $this->tarifa($this->luchita, '60.00');
@@ -244,6 +259,53 @@ class ClasesDictadasEnCicloTest extends TestCase
         $this->recibir([$sinConfirmar, $this->clase('CL-2', 'luchita', 'luchita')]);
 
         $this->assertEquals(60.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_una_clase_sin_confirmar_confirmada_en_agento_se_paga_a_la_titular_y_se_puede_revertir(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita', 'sin_confirmar'),
+            $this->clase('CL-2', 'luchita', 'luchita'),
+        ]);
+        $claseId = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+        $monto = fn () => $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto'];
+
+        $this->assertEquals(60.0, $monto());   // la sin confirmar no se paga
+
+        $this->postJson("/api/clases-externas/clases/{$claseId}/confirmar", ['motivo' => 'Recepción olvidó marcar'], $this->headers())->assertOk();
+        $this->assertEquals(120.0, $monto());
+
+        $this->deleteJson("/api/clases-externas/clases/{$claseId}/confirmacion", ['motivo' => 'Se confirmó por error'], $this->headers())->assertOk();
+        $this->assertEquals(60.0, $monto());
+    }
+
+    public function test_la_confirmacion_en_agento_sobrevive_al_reenvio_del_lote(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $clases = [$this->clase('CL-1', 'luchita', 'luchita', 'sin_confirmar')];
+        $this->recibir($clases);
+        $claseId = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+        $this->postJson("/api/clases-externas/clases/{$claseId}/confirmar", ['motivo' => 'Sí asistió'], $this->headers())->assertOk();
+
+        $this->recibir($clases);   // Firme reenvía el lote y las filas se reemplazan
+
+        $this->assertEquals(60.0, $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto']);
+    }
+
+    public function test_confirmar_exige_motivo_y_una_clase_sin_confirmar(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita', 'sin_confirmar'),
+            $this->clase('CL-2', 'luchita', 'luchita'),
+        ]);
+        $sin = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+        $dictada = ClaseExterna::where('clase_id', 'CL-2')->value('id');
+
+        $this->postJson("/api/clases-externas/clases/{$sin}/confirmar", [], $this->headers())->assertUnprocessable();
+        $this->postJson("/api/clases-externas/clases/{$dictada}/confirmar", ['motivo' => 'No corresponde'], $this->headers())->assertUnprocessable();
+        $this->deleteJson("/api/clases-externas/clases/{$sin}/confirmacion", ['motivo' => 'Sin confirmación previa'], $this->headers())->assertUnprocessable();
     }
 
     public function test_quien_titular_no_dicto_ninguna_clase_cobra_cero(): void

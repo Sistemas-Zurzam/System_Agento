@@ -4,7 +4,9 @@ namespace App\Modules\Integraciones\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Configuracion\Models\Empresa;
+use App\Modules\Configuracion\Support\EmpresaContext;
 use App\Modules\Integraciones\Application\CalcularPagoClases;
+use App\Modules\Integraciones\Application\ConfirmarClaseExterna;
 use App\Modules\Integraciones\Models\ClaseExterna;
 use App\Modules\Integraciones\Models\LoteClasesExternas;
 use Illuminate\Http\JsonResponse;
@@ -18,7 +20,10 @@ use Illuminate\Validation\ValidationException;
  */
 class LotesClasesExternasController extends Controller
 {
-    public function __construct(private readonly CalcularPagoClases $calcular) {}
+    public function __construct(
+        private readonly CalcularPagoClases $calcular,
+        private readonly ConfirmarClaseExterna $confirmaciones,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -39,7 +44,7 @@ class LotesClasesExternasController extends Controller
     public function show(Request $request, LoteClasesExternas $lote): JsonResponse
     {
         $this->autorizar($request, $lote);
-        $lote->load(['empresa:id,nombre_comercial,razon_social', 'clases']);
+        $lote->load(['empresa:id,nombre_comercial,razon_social', 'clases.confirmacion.confirmador:id,name']);
 
         return response()->json(['data' => [
             ...$this->lote($lote),
@@ -68,6 +73,41 @@ class LotesClasesExternasController extends Controller
         $lote->update(['estado' => LoteClasesExternas::ANULADO, 'observacion' => $datos['motivo']]);
 
         return response()->json(['message' => 'Lote anulado: sus clases ya no se pagan en el ciclo.', 'data' => $this->lote($lote->fresh())]);
+    }
+
+    /** Confirma en Agento una clase «sin confirmar» del sistema externo (motivo obligatorio). */
+    public function confirmarClase(Request $request, ClaseExterna $clase): JsonResponse
+    {
+        $this->autorizarClase($request, $clase);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:500']]);
+
+        $this->confirmaciones->confirmar($clase, $request->user('api'), trim($datos['motivo']));
+
+        return response()->json(['message' => 'Clase confirmada: se pagará en el ciclo.', 'data' => $this->loteRecalculado($clase)]);
+    }
+
+    /** Deja la clase otra vez sin confirmar (no se paga). */
+    public function revertirConfirmacion(Request $request, ClaseExterna $clase): JsonResponse
+    {
+        $this->autorizarClase($request, $clase);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:500']]);
+
+        $this->confirmaciones->revertir($clase, $request->user('api'), trim($datos['motivo']));
+
+        return response()->json(['message' => 'Confirmación revertida: la clase ya no se paga.', 'data' => $this->loteRecalculado($clase)]);
+    }
+
+    /** Recalcula los montos estimados del lote para que el panel muestre lo que valen las clases ya confirmadas. */
+    private function loteRecalculado(ClaseExterna $clase): array
+    {
+        $lote = EmpresaContext::como($clase->empresa_id, fn () => LoteClasesExternas::findOrFail($clase->lote_id));
+
+        return $this->lote($this->calcular->ejecutar($lote));
+    }
+
+    private function autorizarClase(Request $request, ClaseExterna $clase): void
+    {
+        abort_unless($request->user('api')->tieneAccesoA(Empresa::findOrFail($clase->empresa_id)), 403);
     }
 
     private function autorizar(Request $request, LoteClasesExternas $lote): Empresa
@@ -116,6 +156,13 @@ class LotesClasesExternasController extends Controller
             'tarifa_aplicada' => $c->tarifa_aplicada !== null ? (float) $c->tarifa_aplicada : null,
             'monto' => (float) $c->monto,
             'observacion' => $c->observacion,
+            // Confirmación manual en Agento de una clase «sin confirmar» (vigente, no revertida).
+            'confirmada_en_agento' => $c->estaConfirmadaEnAgento(),
+            'confirmacion' => $c->estaConfirmadaEnAgento() ? [
+                'motivo' => $c->confirmacion->motivo,
+                'por' => $c->confirmacion->confirmador?->name,
+                'fecha' => $c->confirmacion->updated_at?->toIso8601String(),
+            ] : null,
         ];
     }
 }

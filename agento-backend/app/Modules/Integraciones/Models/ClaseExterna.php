@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Clase dictada informada por un sistema externo. Guarda quién era la titular y quién la dictó: la
@@ -42,6 +43,18 @@ class ClaseExterna extends Model
     public function lote(): BelongsTo
     {
         return $this->belongsTo(LoteClasesExternas::class, 'lote_id');
+    }
+
+    /** Confirmación manual en Agento (por clase_id del proveedor, no por esta fila: sobrevive al reenvío del lote). */
+    public function confirmacion(): HasOne
+    {
+        return $this->hasOne(ConfirmacionClaseExterna::class, 'clase_id', 'clase_id');
+    }
+
+    /** Clase «sin confirmar» con confirmación vigente en Agento: se paga a la titular como dictada. */
+    public function estaConfirmadaEnAgento(): bool
+    {
+        return $this->estado === self::SIN_CONFIRMAR && $this->confirmacion?->estaVigente() === true;
     }
 
     public function esSuplencia(): bool

@@ -32,6 +32,9 @@ Route::middleware('jwt')->prefix('clases-externas')->group(function () {
     Route::get('/lotes/{lote}', [LotesClasesExternasController::class, 'show'])->middleware('permiso:nominas.ver');
     Route::post('/lotes/{lote}/calcular', [LotesClasesExternasController::class, 'calcular'])->middleware('permiso:nominas.calcular');
     Route::post('/lotes/{lote}/anular', [LotesClasesExternasController::class, 'anular'])->middleware('permiso:nominas.aprobar');
+    // Confirmar a mano una clase «sin confirmar» (la instructora sí la dictó) y revertirlo; mismo permiso que recalcular.
+    Route::post('/clases/{clase}/confirmar', [LotesClasesExternasController::class, 'confirmarClase'])->middleware('permiso:nominas.calcular');
+    Route::delete('/clases/{clase}/confirmacion', [LotesClasesExternasController::class, 'revertirConfirmacion'])->middleware('permiso:nominas.calcular');
 });
 
 Route::middleware('jwt')->prefix('empresas/{empresa}/integraciones')->group(function () {

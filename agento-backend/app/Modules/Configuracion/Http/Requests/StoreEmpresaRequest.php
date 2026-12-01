@@ -39,6 +39,7 @@ class StoreEmpresaRequest extends FormRequest
             'pago_por_clases_habilitado' => ['nullable', 'boolean'],
             'pago_clases_descuento_tardanza' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'pago_clases_tolerancia_minutos' => ['sometimes', 'integer', 'min:0', 'max:120'],
+            'pago_clases_descuento_desde' => ['nullable', 'date_format:Y-m-d'],
             'servicio_planilla' => ['nullable', 'boolean'],
             'servicio_reclutamiento' => ['nullable', 'boolean'],
         ];

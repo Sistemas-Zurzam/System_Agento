@@ -51,6 +51,9 @@ export default function EmpresaFormModal({
         pago_por_clases_habilitado: initialValues?.pago_por_clases_habilitado ?? false,
         pago_clases_descuento_tardanza: Number(initialValues?.pago_clases_descuento_tardanza ?? 20),
         pago_clases_tolerancia_minutos: Number(initialValues?.pago_clases_tolerancia_minutos ?? 5),
+        pago_clases_descuento_desde: initialValues?.pago_clases_descuento_desde
+          ? dayjs(initialValues.pago_clases_descuento_desde)
+          : null,
         servicio_planilla: initialValues?.servicio_planilla ?? true,
         servicio_reclutamiento: initialValues?.servicio_reclutamiento ?? false,
       });
@@ -73,6 +76,7 @@ export default function EmpresaFormModal({
       {
         ...values,
         fecha_inscripcion_remype: values.fecha_inscripcion_remype?.format('YYYY-MM-DD') ?? null,
+        pago_clases_descuento_desde: values.pago_clases_descuento_desde?.format('YYYY-MM-DD') ?? null,
         seguro_salud: esLocador ? 'essalud' : puedeOptarPorSis ? 'sis' : values.seguro_salud,
       },
       form,
@@ -256,6 +260,14 @@ export default function EmpresaFormModal({
                 extra="Hasta estos minutos después de la hora de inicio no cuenta como tardanza."
               >
                 <InputNumber min={0} max={120} step={1} precision={0} className="w-full" />
+              </Form.Item>
+              <Form.Item
+                label="Descontar desde (opcional)"
+                name="pago_clases_descuento_desde"
+                className="sm:col-span-2"
+                extra="Las clases anteriores a esta fecha no se descuentan por tardanza. Vacío = rige para todas las clases."
+              >
+                <DatePicker className="w-full" format="DD/MM/YYYY" />
               </Form.Item>
             </div>
           )}
