@@ -11,10 +11,11 @@ const CONCEPTOS_REGISTRABLES = [
   { codigo: 'DESCUENTO_ERROR_OPERATIVO', nombre: 'Descuento por error operativo', tipo: 'egreso' },
   { codigo: 'DESCUENTO_COMPRA_MERCADERIA', nombre: 'Descuento por compra de mercadería', tipo: 'egreso' },
   { codigo: 'DESCUENTO_TARDANZA_CLASES', nombre: 'Descuento por tardanza en clases', tipo: 'egreso' },
+  { codigo: 'DESCUENTO_CLASE_NO_BRINDADA', nombre: 'Descuento por clase no brindada', tipo: 'egreso' },
 ];
 
 // Solo se ofrecen en empresas con «Pago por clases habilitado» (Firme Studio).
-const CONCEPTOS_PAGO_POR_CLASES = ['DESCUENTO_TARDANZA_CLASES'];
+const CONCEPTOS_PAGO_POR_CLASES = ['DESCUENTO_TARDANZA_CLASES', 'DESCUENTO_CLASE_NO_BRINDADA'];
 
 // Demasiado genéricos para PLAME (Tabla 22) por sí solos — exigen elegir
 // una clasificación concreta ya definida en Catálogos SUNAT.
