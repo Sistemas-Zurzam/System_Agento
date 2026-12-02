@@ -198,3 +198,5 @@ Con sueldo base, la boleta muestra el **bruto acordado** y cada ajuste en su lí
 Si los descuentos superan al sueldo, el honorario no baja de cero y la última línea se recorta para que la boleta cuadre.
 
 **Horas extra** y **Clases extra** (códigos `HORAS_EXTRA_CLASES` y `CLASES_EXTRA`) también se pueden registrar a mano en «Registrar concepto» para honorarios de estas empresas. Migración: `2026_12_02_000003_agregar_conceptos_horas_y_clases_extra.php` (solo inserta dos filas en el catálogo).
+
+**Falta anulada = la clase se considera dictada por la titular.** Con sueldo base no se le descuenta; **sin sueldo base se le paga la clase** a su tarifa (como si hubiera llegado «dictada»). Sirve cuando Firme marca «falta» una clase que la instructora sí dictó.

@@ -66,9 +66,17 @@ class ValorizarClases
             ->whereIn('clase_id', $clases->pluck('clase_id')->all())
             ->pluck('clase_id')->flip();
 
+        // Faltas anuladas a mano en Agento: la clase «no dictada» se paga a la titular como si la hubiera dictado.
+        $faltasAnuladas = AnulacionDescuentoClaseExterna::where('empresa_id', $empresaId)
+            ->where('tipo', AnulacionDescuentoClaseExterna::FALTA)->whereNull('revertida_at')
+            ->whereIn('clase_id', $clases->pluck('clase_id')->all())
+            ->pluck('clase_id')->flip();
+
         $entrada = [];
         foreach ($clases as $clase) {
-            $confirmada = $clase->estado === ClaseExterna::SIN_CONFIRMAR && $confirmadas->has($clase->clase_id);
+            // Se paga a la titular como dictada: la «sin confirmar» confirmada en Agento y la «no dictada» con la falta anulada.
+            $confirmada = ($clase->estado === ClaseExterna::SIN_CONFIRMAR && $confirmadas->has($clase->clase_id))
+                || ($clase->estado === ClaseExterna::NO_DICTADA && $faltasAnuladas->has($clase->clase_id));
             $ejecutorId = $confirmada ? $clase->titular_colaborador_id : $clase->ejecutor_colaborador_id;
             $propio = $this->vigenteA($remuneraciones->get($ejecutorId), $clase->fecha)?->descuento_tardanza_pct;
             // Una clase observada por otro motivo (DNI desconocido, fuera de periodo, duplicada) no se paga.

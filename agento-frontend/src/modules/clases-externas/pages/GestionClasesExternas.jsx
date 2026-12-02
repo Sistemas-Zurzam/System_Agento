@@ -125,7 +125,7 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
   const anularDescuento = (c) => pedirMotivo({
     titulo: c.falta_anulable ? `Anular falta del ${dayjs(c.fecha).format('DD/MM')} ${c.hora_inicio}` : `Anular tardanza del ${dayjs(c.fecha).format('DD/MM')} ${c.hora_inicio}`,
     descripcion: c.falta_anulable
-      ? `${c.titular} no dictó esta clase. Con la falta anulada no se le descontará del sueldo base (solo aplica a quien cobra con sueldo base).`
+      ? `${c.titular} no dictó esta clase. Con la falta anulada se considera dictada por ella: con sueldo base no se le descontará y sin sueldo base se le pagará la clase.`
       : `${c.dicto} llegó tarde a esta clase. Con la tardanza anulada se le pagará completa, sin descuento.`,
     okText: 'Anular descuento',
     accion: (motivo) => clasesExternasApi.anularDescuento(c.id, motivo),
@@ -217,7 +217,7 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
                   if (c.estado === 'sin_confirmar') return <Button size="small" type="primary" onClick={() => confirmarClase(c)}>Confirmar</Button>;
                   if (c.anulacion) return <Button size="small" danger onClick={() => restaurarDescuento(c)}>Restaurar descuento</Button>;
                   if (c.descuento_tardanza > 0) return <Button size="small" onClick={() => anularDescuento(c)}>Anular tardanza</Button>;
-                  if (c.falta_anulable) return <Tooltip title="Solo descuenta a quien cobra con sueldo base"><Button size="small" onClick={() => anularDescuento(c)}>Anular falta</Button></Tooltip>;
+                  if (c.falta_anulable) return <Tooltip title="La clase se considera dictada por la titular: no se descuenta (con sueldo base) o se le paga (sin sueldo base)"><Button size="small" onClick={() => anularDescuento(c)}>Anular falta</Button></Tooltip>;
                   return null;
                 },
               }] : []),

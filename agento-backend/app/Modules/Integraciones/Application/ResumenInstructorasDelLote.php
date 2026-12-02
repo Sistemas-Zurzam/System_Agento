@@ -107,7 +107,13 @@ class ResumenInstructorasDelLote
                     continue;
                 }
                 if ($c->estado === ClaseExterna::NO_DICTADA) {
-                    $filas[$clave]['faltas'][] = $cuando($c) + ['valor' => $valor['monto'], 'anulada' => $anuladas->has($c->clase_id.'|'.AnulacionDescuentoClaseExterna::FALTA)];
+                    $anulada = $anuladas->has($c->clase_id.'|'.AnulacionDescuentoClaseExterna::FALTA);
+                    $filas[$clave]['faltas'][] = $cuando($c) + ['valor' => $valor['monto'], 'anulada' => $anulada];
+                    if ($anulada) {
+                        // Con la falta anulada la clase cuenta como dictada por la titular: sin sueldo base se le paga.
+                        $filas[$clave]['propias']++;
+                        $filas[$clave]['monto_propias'] = bcadd($filas[$clave]['monto_propias'], $valor['monto'], 2);
+                    }
                 } else {
                     $filas[$clave]['reemplazadas'][] = $cuando($c) + ['por' => $c->ejecutor_nombre, 'valor' => $valor['monto']];
                 }
