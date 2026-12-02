@@ -12,17 +12,15 @@ const CONCEPTOS_REGISTRABLES = [
   { codigo: 'DESCUENTO_COMPRA_MERCADERIA', nombre: 'Descuento por compra de mercadería', tipo: 'egreso' },
   { codigo: 'DESCUENTO_TARDANZA_CLASES', nombre: 'Descuento por tardanza en clases', tipo: 'egreso' },
   { codigo: 'DESCUENTO_CLASE_NO_BRINDADA', nombre: 'Descuento por clase no brindada', tipo: 'egreso' },
+  { codigo: 'HORAS_EXTRA_CLASES', nombre: 'Horas extra', tipo: 'ingreso' },
+  { codigo: 'CLASES_EXTRA', nombre: 'Clases extra', tipo: 'ingreso' },
 ];
 
 // Solo se ofrecen en empresas con «Pago por clases habilitado» (Firme Studio).
-const CONCEPTOS_PAGO_POR_CLASES = ['DESCUENTO_TARDANZA_CLASES', 'DESCUENTO_CLASE_NO_BRINDADA'];
+const CONCEPTOS_PAGO_POR_CLASES = ['DESCUENTO_TARDANZA_CLASES', 'DESCUENTO_CLASE_NO_BRINDADA', 'HORAS_EXTRA_CLASES', 'CLASES_EXTRA'];
 
-// Para honorarios el backend solo admite ingresos de comisión/bonificación. «Horas extra» y «Clases extra» se
-// registran como Bonificación (concepto `base`) y la etiqueta queda al inicio del motivo para distinguirlas.
-const INGRESOS_PAGO_POR_CLASES = [
-  { codigo: 'HORAS_EXTRA_CLASES', nombre: 'Horas extra', tipo: 'ingreso', base: 'BONIFICACION' },
-  { codigo: 'CLASES_EXTRA', nombre: 'Clases extra', tipo: 'ingreso', base: 'BONIFICACION' },
-];
+// Ingresos de las instructoras: solo para honorarios (el backend no los admite en planilla).
+const INGRESOS_SOLO_HONORARIOS = ['HORAS_EXTRA_CLASES', 'CLASES_EXTRA'];
 
 // Demasiado genéricos para PLAME (Tabla 22) por sí solos — exigen elegir
 // una clasificación concreta ya definida en Catálogos SUNAT.
@@ -82,13 +80,12 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
 
   const handleOk = async () => {
     const values = await form.validateFields();
-    const ingresoDeClases = INGRESOS_PAGO_POR_CLASES.find((c) => c.codigo === values.codigo);
-    const concepto = catalogo.find((c) => c.codigo === (ingresoDeClases?.base ?? values.codigo));
+    const concepto = catalogo.find((c) => c.codigo === values.codigo);
     const payload = {
       concepto_id: concepto.id,
       concepto_definicion_id: values.concepto_definicion_id,
       monto: values.monto,
-      motivo: ingresoDeClases ? `${ingresoDeClases.nombre}${values.motivo ? `: ${values.motivo}` : ''}` : values.motivo,
+      motivo: values.motivo,
     };
     if (editandoId) {
       await onUpdate(colaborador.id, editandoId, payload);
@@ -103,7 +100,7 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
   const opcionesDisponibles = CONCEPTOS_REGISTRABLES
     .filter((c) => catalogo.some((k) => k.codigo === c.codigo))
     .filter((c) => pagoPorClases || !CONCEPTOS_PAGO_POR_CLASES.includes(c.codigo))
-    .concat(esHonorarios && pagoPorClases && catalogo.some((k) => k.codigo === 'BONIFICACION') ? INGRESOS_PAGO_POR_CLASES : []);
+    .filter((c) => esHonorarios || !INGRESOS_SOLO_HONORARIOS.includes(c.codigo));
   const codigoSeleccionado = Form.useWatch('codigo', form);
   const esOtroConceptoPlame = codigoSeleccionado === 'BONO_NO_REMUNERATIVO';
 

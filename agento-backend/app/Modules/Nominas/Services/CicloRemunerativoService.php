@@ -455,6 +455,10 @@ class CicloRemunerativoService
 
         $esHonorarios = $colaborador->tipo_contrato === 'locacion_servicios' || $colaborador->regimen_laboral === 'Locacion de Servicios';
         $ingresosHonorariosPermitidos = ['COMISION', 'BONIFICACION', 'BONO_NO_REMUNERATIVO'];
+        // Empresas con «Pago por clases» (Firme Studio): además, horas extra y clases extra de las instructoras.
+        if ($empresa->pago_por_clases_habilitado) {
+            array_push($ingresosHonorariosPermitidos, 'HORAS_EXTRA_CLASES', 'CLASES_EXTRA');
+        }
         if ($esHonorarios && $concepto->tipo === 'ingreso' && ! in_array($concepto->codigo, $ingresosHonorariosPermitidos, true)) {
             throw ValidationException::withMessages([
                 'concepto_id' => 'Para recibos por honorarios solo se permiten ingresos adicionales de comisión o bonificación, además de descuentos.',

@@ -16,6 +16,10 @@ const Seccion = ({ titulo, color, items, render }) => (items.length === 0 ? null
   </div>
 ));
 
+// Las faltas y los reemplazos solo afectan el pago de quien tiene sueldo base (honorario bruto acordado): para quien se paga
+// solo por clases dictadas no restan nada, así que no se muestran.
+const tieneSueldoBase = (f) => f.modo === 'sueldo_base';
+
 function Detalle({ f }) {
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -23,14 +27,18 @@ function Detalle({ f }) {
         titulo="Cubrió a otra instructora" color="green" items={f.cubiertas}
         render={(i) => `${cuando(i)} — a ${i.a}: +${soles(i.monto)}`}
       />
-      <Seccion
-        titulo="La reemplazaron" color="purple" items={f.reemplazadas}
-        render={(i) => `${cuando(i)} — la dictó ${i.por ?? 'otra instructora'}: −${soles(i.valor)}`}
-      />
-      <Seccion
-        titulo="Faltas" color="red" items={f.faltas}
-        render={(i) => `${cuando(i)}: −${soles(i.valor)}${i.anulada ? ' (anulada)' : ''}`}
-      />
+      {tieneSueldoBase(f) && (
+        <>
+          <Seccion
+            titulo="La reemplazaron" color="purple" items={f.reemplazadas}
+            render={(i) => `${cuando(i)} — la dictó ${i.por ?? 'otra instructora'}: −${soles(i.valor)}`}
+          />
+          <Seccion
+            titulo="Faltas" color="red" items={f.faltas}
+            render={(i) => `${cuando(i)}: −${soles(i.valor)}${i.anulada ? ' (anulada)' : ''}`}
+          />
+        </>
+      )}
       <Seccion
         titulo="Tardanzas" color="orange" items={f.tardanzas}
         render={(i) => `${cuando(i)}: ${i.anulada ? 'anulada' : `−${soles(i.descuento)}`}`}
@@ -78,8 +86,8 @@ export default function ResumenInstructoras({ loteId }) {
           { title: 'Instructora', dataIndex: 'nombre' },
           { title: 'Sueldo base', dataIndex: 'sueldo_base', align: 'right', render: (v) => (v ? soles(v) : <Tag bordered={false}>Por clases</Tag>) },
           { title: 'Cubrió', align: 'right', render: (_, f) => (f.cubiertas.length ? `+${soles(f.totales.cubiertas)} (${f.cubiertas.length})` : '—') },
-          { title: 'La reemplazaron', align: 'right', render: (_, f) => (f.reemplazadas.length ? `−${soles(f.totales.reemplazadas)} (${f.reemplazadas.length})` : '—') },
-          { title: 'Faltas', align: 'right', render: (_, f) => (f.faltas.length ? `−${soles(f.totales.faltas)} (${f.faltas.length})` : '—') },
+          { title: 'La reemplazaron', align: 'right', render: (_, f) => (tieneSueldoBase(f) && f.reemplazadas.length ? `−${soles(f.totales.reemplazadas)} (${f.reemplazadas.length})` : '—') },
+          { title: 'Faltas', align: 'right', render: (_, f) => (tieneSueldoBase(f) && f.faltas.length ? `−${soles(f.totales.faltas)} (${f.faltas.length})` : '—') },
           { title: 'Tardanzas', align: 'right', render: (_, f) => (f.tardanzas.length ? `−${soles(f.totales.tardanzas)} (${f.tardanzas.length})` : '—') },
           { title: 'Total estimado', dataIndex: 'estimado', align: 'right', render: (v) => <strong>{soles(v)}</strong> },
         ]}

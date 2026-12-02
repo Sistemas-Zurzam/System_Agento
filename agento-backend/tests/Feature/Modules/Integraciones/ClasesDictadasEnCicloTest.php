@@ -556,9 +556,10 @@ class ClasesDictadasEnCicloTest extends TestCase
         $c->remuneraciones()->orderByDesc('vigencia_desde')->orderByDesc('id')->firstOrFail()->update(['sueldo_base_clases' => $monto]);
     }
 
+    /** Lo que se le paga por el período (neto; en estos casos el honorario no supera el umbral de retención). */
     private function honorario(Colaborador $c): float
     {
-        return (float) $this->linea($this->recibo($c)['ingresos'], 'HONORARIO_BRUTO')['monto'];
+        return (float) $this->recibo($c)['neto_a_pagar'];
     }
 
     public function test_con_sueldo_base_una_falta_de_la_titular_descuenta_una_hora_a_su_tarifa(): void
@@ -592,9 +593,9 @@ class ClasesDictadasEnCicloTest extends TestCase
         $tarde = array_replace($this->clase('CL-1', 'luchita', 'luchita'), ['hora_inicio' => '08:00', 'hora_fin' => '08:55', 'hora_llegada' => '08:10']);
         $this->recibir([$tarde]);
 
-        $honorario = $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO');
-        $this->assertEquals(988.0, $honorario['monto']);   // 1000 − 20% de 60
-        $this->assertStringContainsString('1 clase(s) con llegada tarde', $honorario['formula_texto']);
+        $recibo = $this->recibo($this->luchita);
+        $this->assertEquals(988.0, $recibo['neto_a_pagar']);   // 1000 − 20% de 60
+        $this->assertStringContainsString('1 clase(s) con llegada tarde', $this->linea($recibo['egresos'], 'DESCUENTO_TARDANZA_CLASES')['formula_texto']);
     }
 
     public function test_con_sueldo_base_las_clases_canceladas_y_sin_confirmar_no_ajustan_nada(): void
@@ -763,5 +764,59 @@ class ClasesDictadasEnCicloTest extends TestCase
 
         $this->assertEquals((float) $resumen->firstWhere('nombre', 'Luchita')['estimado'], $this->honorario($this->luchita));
         $this->assertEquals((float) $resumen->firstWhere('nombre', 'Pepita')['estimado'], $this->honorario($this->pepita));
+    }
+    // ----- Boleta del pago híbrido: bruto acordado y ajustes en líneas -----
+
+    public function test_la_boleta_con_sueldo_base_muestra_el_bruto_acordado_y_cada_ajuste_en_su_linea(): void
+    {
+        $this->tarifa($this->luchita, '80.00');
+        $this->tarifa($this->pepita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $this->sueldoBase($this->pepita, '500.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'pepita'),                      // Pepita cubre a Luchita
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),       // Luchita faltó
+            array_replace($this->clase('CL-3', 'pepita', 'pepita'), ['hora_inicio' => '08:00', 'hora_fin' => '08:55', 'hora_llegada' => '08:10']),
+        ]);
+
+        $luchita = $this->recibo($this->luchita);
+        $this->assertEquals(1000.0, $this->linea($luchita['ingresos'], 'HONORARIO_BRUTO')['monto']);   // el sueldo acordado
+        $noBrindadas = $this->linea($luchita['egresos'], 'DESCUENTO_CLASE_NO_BRINDADA');
+        $this->assertEquals(160.0, $noBrindadas['monto']);   // 1 falta + 1 reemplazo, a 80
+        $this->assertStringContainsString('1 falta(s) y 1 clase(s) en que la reemplazaron', $noBrindadas['formula_texto']);
+        $this->assertEquals(840.0, $luchita['neto_a_pagar']);
+
+        $pepita = $this->recibo($this->pepita);
+        $this->assertEquals(500.0, $this->linea($pepita['ingresos'], 'HONORARIO_BRUTO')['monto']);
+        $this->assertEquals(60.0, $this->linea($pepita['ingresos'], 'CLASES_EXTRA')['monto']);   // lo que cubrió, sin su tardanza
+        $this->assertEquals(12.0, $this->linea($pepita['egresos'], 'DESCUENTO_TARDANZA_CLASES')['monto']);
+        $this->assertEquals(548.0, $pepita['neto_a_pagar']);   // 500 + 60 − 12
+    }
+
+    public function test_la_boleta_con_sueldo_base_cuadra_cuando_los_descuentos_superan_al_sueldo(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->sueldoBase($this->luchita, '50.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita', 'no_dictada'),
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),
+        ]);
+
+        $recibo = $this->recibo($this->luchita);
+
+        $this->assertEquals(0.0, $recibo['neto_a_pagar']);
+        $this->assertEquals(50.0, $this->linea($recibo['egresos'], 'DESCUENTO_CLASE_NO_BRINDADA')['monto']);   // recortado al sueldo
+    }
+
+    public function test_la_boleta_sin_sueldo_base_no_agrega_lineas_de_ajuste(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->recibir([$this->clase('CL-1', 'luchita', 'luchita'), $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada')]);
+
+        $recibo = $this->recibo($this->luchita);
+
+        $this->assertNull($this->linea($recibo['egresos'], 'DESCUENTO_CLASE_NO_BRINDADA'));
+        $this->assertNull($this->linea($recibo['ingresos'], 'CLASES_EXTRA'));
+        $this->assertEquals(60.0, $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO')['monto']);
     }
 }

@@ -201,6 +201,52 @@ class CalcularReciboHonorarios
             'formula_texto' => $formulaRetencion,
         ]];
 
+        // Pago por clases con sueldo base (solo empresas con «Pago por clases»): la boleta muestra el sueldo acordado como
+        // honorario bruto y cada ajuste en su propia línea. El neto es el mismo que daba el honorario ya ajustado
+        // ($honorarioDelPeriodo, que sigue siendo la base de la retención); solo cambia cómo se presenta.
+        if ($pagoPorHora && isset($pagoPorClases['sueldo_base'])) {
+            $ajuste = $pagoPorClases['ajuste'];
+            $cubiertas = (float) $ajuste['cubiertas']['bruto'];
+            $tardanza = (float) $pagoPorClases['descuento_tardanza'];
+            $noBrindadas = (float) $ajuste['faltas']['monto'] + (float) $ajuste['reemplazadas']['monto'];
+            // Si los descuentos superan al sueldo (el honorario no baja de cero), se recorta la última línea para que cuadre.
+            $exceso = max(0.0, round($tardanza + $noBrindadas - ((float) $pagoPorClases['sueldo_base'] + $cubiertas), 2));
+            $noBrindadas = max(0.0, round($noBrindadas - $exceso, 2));
+
+            $ingresos[0]['monto'] = round((float) $pagoPorClases['sueldo_base'], 2);
+            $ingresos[0]['formula_texto'] = "Sueldo base acordado (S/ {$pagoPorClases['sueldo_base']}) — los ajustes por clases van en las líneas siguientes";
+            if ($cubiertas > 0) {
+                $ingresos[] = [
+                    'codigo' => 'CLASES_EXTRA',
+                    'monto' => round($cubiertas, 2),
+                    'base_utilizada' => null,
+                    'tasa_aplicada' => null,
+                    'cantidad' => $ajuste['cubiertas']['clases'],
+                    'formula_texto' => "Clases que cubrió de otra instructora: {$ajuste['cubiertas']['clases']} clase(s) a su tarifa por hora",
+                ];
+            }
+            if ($tardanza > 0) {
+                $egresos[] = [
+                    'codigo' => 'DESCUENTO_TARDANZA_CLASES',
+                    'monto' => round($tardanza, 2),
+                    'base_utilizada' => null,
+                    'tasa_aplicada' => null,
+                    'cantidad' => $pagoPorClases['clases_tarde'],
+                    'formula_texto' => "{$pagoPorClases['clases_tarde']} clase(s) con llegada tarde: −".implode('% / −', $pagoPorClases['porcentajes_tardanza']).'% de cada clase',
+                ];
+            }
+            if ($noBrindadas > 0) {
+                $egresos[] = [
+                    'codigo' => 'DESCUENTO_CLASE_NO_BRINDADA',
+                    'monto' => $noBrindadas,
+                    'base_utilizada' => null,
+                    'tasa_aplicada' => null,
+                    'cantidad' => $ajuste['faltas']['clases'] + $ajuste['reemplazadas']['clases'],
+                    'formula_texto' => "{$ajuste['faltas']['clases']} falta(s) y {$ajuste['reemplazadas']['clases']} clase(s) en que la reemplazaron, a su tarifa por hora",
+                ];
+            }
+        }
+
         foreach ($feriadosTrabajados as $feriado) {
             $ingresos[] = [
                 'codigo' => 'HONORARIO_FERIADO_TRABAJADO',
