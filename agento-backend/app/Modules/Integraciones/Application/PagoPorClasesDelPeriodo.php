@@ -42,12 +42,16 @@ class PagoPorClasesDelPeriodo
                 return $this->ajusteSueldoBase->ejecutar($colaborador, $fechaInicio, $fechaFin, (string) $sueldoBase);
             }
 
-            // Las dictadas por ella, más las «sin confirmar» de las que es titular y que se confirmaron a mano en Agento.
+            // Las dictadas por ella, más las de las que es titular y se pagan como dictadas por una decisión manual en Agento:
+            // las «sin confirmar» confirmadas y las «no dictadas» con la falta anulada.
             $clases = ClaseExterna::where(fn ($q) => $q
                 ->where(fn ($d) => $d->where('ejecutor_colaborador_id', $colaborador->id)->where('estado', ClaseExterna::DICTADA))
                 ->orWhere(fn ($c) => $c->where('titular_colaborador_id', $colaborador->id)
                     ->where('estado', ClaseExterna::SIN_CONFIRMAR)
-                    ->whereHas('confirmacion', fn ($f) => $f->whereNull('revertida_at'))))
+                    ->whereHas('confirmacion', fn ($f) => $f->whereNull('revertida_at')))
+                ->orWhere(fn ($n) => $n->where('titular_colaborador_id', $colaborador->id)
+                    ->where('estado', ClaseExterna::NO_DICTADA)
+                    ->whereHas('anulaciones', fn ($a) => $a->where('tipo', 'falta')->whereNull('revertida_at'))))
                 ->whereBetween('fecha', [$fechaInicio, $fechaFin])
                 ->where(fn ($q) => $q->whereNull('observacion')->orWhereIn('observacion', CalculadoraPagoClases::MOTIVOS_SIN_TARIFA))
                 ->whereHas('lote', fn ($q) => $q->where('estado', '!=', LoteClasesExternas::ANULADO))

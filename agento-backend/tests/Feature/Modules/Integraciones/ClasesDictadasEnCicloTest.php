@@ -819,4 +819,25 @@ class ClasesDictadasEnCicloTest extends TestCase
         $this->assertNull($this->linea($recibo['ingresos'], 'CLASES_EXTRA'));
         $this->assertEquals(60.0, $this->linea($recibo['ingresos'], 'HONORARIO_BRUTO')['monto']);
     }
+
+    public function test_sin_sueldo_base_anular_la_falta_paga_la_clase_a_la_titular(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $lote = $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita'),
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),   // Firme la marcó falta, pero sí la dictó
+        ]);
+        $claseId = ClaseExterna::where('clase_id', 'CL-2')->value('id');
+
+        $this->assertEquals(60.0, $this->honorario($this->luchita));
+
+        $this->postJson("/api/clases-externas/clases/{$claseId}/anular-descuento", ['motivo' => 'Sí dictó la clase'], $this->headers())->assertOk();
+        $this->assertEquals(120.0, $this->honorario($this->luchita));
+
+        $resumen = collect($this->getJson("/api/clases-externas/lotes/{$lote->id}/resumen", $this->headers())->json('data'))->firstWhere('nombre', 'Luchita');
+        $this->assertSame('120.00', $resumen['estimado']);   // el resumen coincide con la boleta
+
+        $this->deleteJson("/api/clases-externas/clases/{$claseId}/anulacion-descuento", ['motivo' => 'Se anuló por error'], $this->headers())->assertOk();
+        $this->assertEquals(60.0, $this->honorario($this->luchita));
+    }
 }
