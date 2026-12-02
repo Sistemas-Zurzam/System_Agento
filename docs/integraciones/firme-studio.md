@@ -181,3 +181,20 @@ Se exige un motivo (mínimo 5 caracteres) y queda registrado quién y cuándo. L
 ## Resumen por instructora
 
 En el detalle de un lote hay una pestaña **«Resumen por instructora»** (`GET /api/clases-externas/lotes/{lote}/resumen`, permiso `nominas.ver`). Por cada instructora muestra el sueldo base (o «Por clases»), lo que cubrió y a quién, las clases en que la reemplazaron y quién las dictó, sus faltas, sus tardanzas con su descuento (y las anuladas), las clases canceladas por el estudio o sin confirmar, y el **total estimado**. Es solo lectura y se valora en cada consulta con las tarifas vigentes, igual que el ciclo mensual, así que coincide con la boleta. Código: `Integraciones/Application/ResumenInstructorasDelLote.php`.
+
+## Boleta del pago híbrido y conceptos «Horas extra» / «Clases extra»
+
+> **Excepción autorizada a la regla de Nóminas** (autorizada por el responsable del proyecto, solo para empresas con «Pago por clases», es decir Firme Studio). Cambios en Nóminas: `CalcularReciboHonorarios` (rama con sueldo base) y `CicloRemunerativoService` (ingresos admitidos). No alteran a nadie más: la rama solo corre si la remuneración tiene `sueldo_base_clases` (columna nueva, NULL por defecto) y los ingresos nuevos solo se admiten con `pago_por_clases_habilitado`.
+
+Con sueldo base, la boleta muestra el **bruto acordado** y cada ajuste en su línea; el neto no cambia respecto del honorario ya ajustado (la base de la retención de 4.ª sigue siendo ese honorario):
+
+| Línea | Tipo | Qué es |
+|---|---|---|
+| Honorario bruto | Ingreso | El sueldo base acordado |
+| Clases extra | Ingreso | Clases que cubrió de otra instructora, a su tarifa (sin su tardanza) |
+| Descuento por tardanza en clases | Egreso | Tardanzas de sus clases (% de cada clase) |
+| Descuento por clase no brindada | Egreso | Faltas y clases en que la reemplazaron, a su tarifa |
+
+Si los descuentos superan al sueldo, el honorario no baja de cero y la última línea se recorta para que la boleta cuadre.
+
+**Horas extra** y **Clases extra** (códigos `HORAS_EXTRA_CLASES` y `CLASES_EXTRA`) también se pueden registrar a mano en «Registrar concepto» para honorarios de estas empresas. Migración: `2026_12_02_000003_agregar_conceptos_horas_y_clases_extra.php` (solo inserta dos filas en el catálogo).

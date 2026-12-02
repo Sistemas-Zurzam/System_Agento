@@ -29,7 +29,7 @@ class AjusteSueldoBaseClases
     /**
      * Misma forma que PagoPorClasesDelPeriodo::ejecutar() (Nóminas la consume tal cual), más el detalle del ajuste.
      *
-     * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int, clases_tarde: int, descuento_tardanza: string, porcentajes_tardanza: list<string>, sueldo_base: string, ajuste: array{cubiertas: array{clases: int, monto: string}, reemplazadas: array{clases: int, monto: string}, faltas: array{clases: int, monto: string}}}
+     * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int, clases_tarde: int, descuento_tardanza: string, porcentajes_tardanza: list<string>, sueldo_base: string, ajuste: array{cubiertas: array{clases: int, monto: string, bruto: string}, reemplazadas: array{clases: int, monto: string}, faltas: array{clases: int, monto: string}}}
      */
     public function ejecutar(Colaborador $colaborador, string $fechaInicio, string $fechaFin, string $sueldoBase): array
     {
@@ -68,7 +68,7 @@ class AjusteSueldoBaseClases
         })->all());
         $perdidas = $this->valorizar->ejecutar($comoSiLasDictara, $colaborador->empresa_id);
 
-        $cubiertas = ['clases' => 0, 'monto' => '0.00'];
+        $cubiertas = ['clases' => 0, 'monto' => '0.00', 'bruto' => '0.00'];
         $minutos = 0;
         $tarifas = [];
         $sinTarifa = 0;
@@ -99,7 +99,12 @@ class AjusteSueldoBaseClases
                 $ajuste = bcsub($ajuste, $descuento, 2);
             } else {
                 $ajuste = bcadd($ajuste, $fila['monto'], 2);
-                $cubiertas = ['clases' => $cubiertas['clases'] + 1, 'monto' => bcadd($cubiertas['monto'], $fila['monto'], 2)];
+                $cubiertas = [
+                    'clases' => $cubiertas['clases'] + 1,
+                    'monto' => bcadd($cubiertas['monto'], $fila['monto'], 2),
+                    // Lo que valían a su tarifa, sin el descuento por tardanza (la boleta lo muestra aparte).
+                    'bruto' => bcadd($cubiertas['bruto'], bcadd($fila['monto'], $descuento, 2), 2),
+                ];
             }
         }
 
