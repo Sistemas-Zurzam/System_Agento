@@ -454,8 +454,15 @@ class ColaboradorService
         $mismoDescuento = ($descuentoTardanza === null && $vigente?->descuento_tardanza_pct === null)
             || ($descuentoTardanza !== null && $vigente?->descuento_tardanza_pct !== null && (float) $descuentoTardanza === (float) $vigente->descuento_tardanza_pct);
 
+        // Sueldo base del pago por clases híbrido: si no viene se conserva el vigente; null = pago puro por clases.
+        $sueldoBase = array_key_exists('sueldo_base_clases', $datos) ? $datos['sueldo_base_clases'] : $vigente?->sueldo_base_clases;
+        $sueldoBase = $sueldoBase === '' ? null : $sueldoBase;
+        $mismoSueldoBase = ($sueldoBase === null && $vigente?->sueldo_base_clases === null)
+            || ($sueldoBase !== null && $vigente?->sueldo_base_clases !== null && (float) $sueldoBase === (float) $vigente->sueldo_base_clases);
+
         $mismaRemuneracion = $vigente
             && $mismoDescuento
+            && $mismoSueldoBase
             && (float) $datos['salario'] === (float) $vigente->salario
             && ($datos['moneda_salario'] ?? $vigente->moneda_salario ?? 'PEN') === $vigente->moneda_salario
             && ($datos['periodicidad_pago'] ?? $vigente->periodicidad_pago ?? 'mensual') === $vigente->periodicidad_pago
@@ -505,6 +512,7 @@ class ColaboradorService
             'modo_calculo_honorarios' => $datos['modo_calculo_honorarios'] ?? $vigente?->modo_calculo_honorarios ?? 'mensual_con_faltas',
             'asignacion_familiar' => $datos['asignacion_familiar'] ?? 0,
             'descuento_tardanza_pct' => $descuentoTardanza,
+            'sueldo_base_clases' => $sueldoBase,
             'vigencia_desde' => $datos['vigencia_desde'],
         ]);
 

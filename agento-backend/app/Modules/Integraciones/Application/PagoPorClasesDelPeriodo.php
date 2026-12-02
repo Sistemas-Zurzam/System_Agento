@@ -7,6 +7,7 @@ use App\Modules\Integraciones\Domain\CalculadoraPagoClases;
 use App\Modules\Integraciones\Models\ClaseExterna;
 use App\Modules\Integraciones\Models\LoteClasesExternas;
 use App\Modules\Personas\Models\Colaborador;
+use App\Modules\Personas\Models\ColaboradorRemuneracion;
 
 /**
  * Lo que se le paga a una instructora por las clases que DICTÓ dentro de un período. Es el punto de entrada que usa el
@@ -16,10 +17,16 @@ use App\Modules\Personas\Models\Colaborador;
  * Cuentan solo las clases dictadas en el período por esa persona, de lotes no anulados y sin observaciones (una clase
  * observada por DNI desconocido, duplicada o fuera de periodo no se paga). Se recalcula en cada llamada con las tarifas
  * vigentes: no depende de montos guardados.
+ *
+ * Si la remuneración vigente tiene `sueldo_base_clases` el pago es «híbrido»: sueldo base ajustado con faltas, tardanzas y
+ * reemplazos (ver AjusteSueldoBaseClases) en lugar de la suma clase por clase.
  */
 class PagoPorClasesDelPeriodo
 {
-    public function __construct(private readonly ValorizarClases $valorizar) {}
+    public function __construct(
+        private readonly ValorizarClases $valorizar,
+        private readonly AjusteSueldoBaseClases $ajusteSueldoBase,
+    ) {}
 
     /**
      * @return array{monto: string, clases: int, minutos: int, tarifas: list<string>, sin_tarifa: int, clases_tarde: int, descuento_tardanza: string, porcentajes_tardanza: list<string>}
@@ -27,6 +34,14 @@ class PagoPorClasesDelPeriodo
     public function ejecutar(Colaborador $colaborador, string $fechaInicio, string $fechaFin): array
     {
         return EmpresaContext::como($colaborador->empresa_id, function () use ($colaborador, $fechaInicio, $fechaFin): array {
+            $sueldoBase = ColaboradorRemuneracion::where('colaborador_id', $colaborador->id)
+                ->whereDate('vigencia_desde', '<=', $fechaFin)
+                ->orderByDesc('vigencia_desde')->orderByDesc('id')
+                ->value('sueldo_base_clases');
+            if ($sueldoBase !== null && (float) $sueldoBase > 0) {
+                return $this->ajusteSueldoBase->ejecutar($colaborador, $fechaInicio, $fechaFin, (string) $sueldoBase);
+            }
+
             // Las dictadas por ella, más las «sin confirmar» de las que es titular y que se confirmaron a mano en Agento.
             $clases = ClaseExterna::where(fn ($q) => $q
                 ->where(fn ($d) => $d->where('ejecutor_colaborador_id', $colaborador->id)->where('estado', ClaseExterna::DICTADA))

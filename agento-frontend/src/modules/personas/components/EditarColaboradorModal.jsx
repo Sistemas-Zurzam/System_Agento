@@ -73,6 +73,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
       modo_calculo_honorarios: vigente?.modo_calculo_honorarios ?? 'mensual_con_faltas',
       asignacion_familiar: vigente?.asignacion_familiar ?? 0,
       descuento_tardanza_pct: vigente?.descuento_tardanza_pct != null ? Number(vigente.descuento_tardanza_pct) : null,
+      sueldo_base_clases: vigente?.sueldo_base_clases != null ? Number(vigente.sueldo_base_clases) : null,
       vigencia_desde: vigente?.vigencia_desde ? dayjs(vigente.vigencia_desde) : dayjs(),
       condicion_vigencia_desde: colaborador.condicion_laboral?.vigencia_desde
         ? dayjs(colaborador.condicion_laboral.vigencia_desde)
@@ -83,7 +84,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
 
   const guardar = (values) => {
     const {
-      salario, moneda_salario, periodicidad_pago, modo_calculo_honorarios, asignacion_familiar, descuento_tardanza_pct, vigencia_desde,
+      salario, moneda_salario, periodicidad_pago, modo_calculo_honorarios, asignacion_familiar, descuento_tardanza_pct, sueldo_base_clases, vigencia_desde,
       sistema_previsional, afp_id, tipo_comision, cuspp, tiene_suspension_renta_4ta,
       condicion_vigencia_desde,
       ...datosBasicos
@@ -100,6 +101,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
       modo_calculo_honorarios !== (vigente?.modo_calculo_honorarios ?? 'mensual_con_faltas') ||
       Number(asignacion_familiar ?? 0) !== Number(vigente?.asignacion_familiar ?? 0) ||
       (esPorHora && (descuento_tardanza_pct ?? null) !== (vigente?.descuento_tardanza_pct != null ? Number(vigente.descuento_tardanza_pct) : null)) ||
+      (esPorHora && (sueldo_base_clases ?? null) !== (vigente?.sueldo_base_clases != null ? Number(vigente.sueldo_base_clases) : null)) ||
       (vigencia_desde?.format('YYYY-MM-DD') ?? '') !== (vigente?.vigencia_desde ?? '');
 
     onGuardar(
@@ -113,7 +115,7 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
       remuneracionCambio
         ? {
             salario, moneda_salario, periodicidad_pago, modo_calculo_honorarios, asignacion_familiar,
-            ...(esPorHora ? { descuento_tardanza_pct: descuento_tardanza_pct ?? null } : {}),
+            ...(esPorHora ? { descuento_tardanza_pct: descuento_tardanza_pct ?? null, sueldo_base_clases: sueldo_base_clases ?? null } : {}),
             vigencia_desde: vigencia_desde?.format('YYYY-MM-DD') ?? dayjs().format('YYYY-MM-DD'),
           }
         : null,
@@ -357,6 +359,16 @@ export default function EditarColaboradorModal({ open, colaborador, user, submit
                 className="sm:col-span-2"
               >
                 <InputNumber min={0} max={100} step={1} className="w-full" placeholder="Usar el de la empresa" />
+              </Form.Item>
+            )}
+            {esPorHora && (
+              <Form.Item
+                label="Sueldo base mensual (S/)"
+                name="sueldo_base_clases"
+                extra="Opcional. Si lo llenas, el honorario es este sueldo menos faltas, tardanzas y clases en que la reemplazaron, más las que cubrió (a la tarifa por hora). Vacío = se paga solo por clases dictadas."
+                className="sm:col-span-2"
+              >
+                <InputNumber min={0} step={0.01} precision={2} className="w-full" placeholder="Pago solo por clases" />
               </Form.Item>
             )}
             <Form.Item label="Asignación familiar" name="asignacion_familiar">

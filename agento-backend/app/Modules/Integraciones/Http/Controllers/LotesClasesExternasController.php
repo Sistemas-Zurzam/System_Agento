@@ -6,7 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Configuracion\Support\EmpresaContext;
 use App\Modules\Integraciones\Application\CalcularPagoClases;
+use App\Modules\Integraciones\Application\AnularDescuentoClaseExterna;
 use App\Modules\Integraciones\Application\ConfirmarClaseExterna;
+use App\Modules\Integraciones\Application\ResumenInstructorasDelLote;
+use App\Modules\Integraciones\Application\ValorizarClases;
 use App\Modules\Integraciones\Models\ClaseExterna;
 use App\Modules\Integraciones\Models\LoteClasesExternas;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +26,8 @@ class LotesClasesExternasController extends Controller
     public function __construct(
         private readonly CalcularPagoClases $calcular,
         private readonly ConfirmarClaseExterna $confirmaciones,
+        private readonly AnularDescuentoClaseExterna $anulaciones,
+        private readonly ResumenInstructorasDelLote $resumen,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -44,12 +49,20 @@ class LotesClasesExternasController extends Controller
     public function show(Request $request, LoteClasesExternas $lote): JsonResponse
     {
         $this->autorizar($request, $lote);
-        $lote->load(['empresa:id,nombre_comercial,razon_social', 'clases.confirmacion.confirmador:id,name']);
+        $lote->load(['empresa:id,nombre_comercial,razon_social', 'clases.confirmacion.confirmador:id,name', 'clases.anulaciones.anulador:id,name']);
 
         return response()->json(['data' => [
             ...$this->lote($lote),
             'clases' => $lote->clases->map(fn (ClaseExterna $c) => $this->clase($c))->values(),
         ]]);
+    }
+
+    /** Resumen por instructora del lote: lo que dictó, a quién cubrió, quién la cubrió, faltas, tardanzas y su total estimado. */
+    public function resumen(Request $request, LoteClasesExternas $lote): JsonResponse
+    {
+        $this->autorizar($request, $lote);
+
+        return response()->json(['data' => $this->resumen->ejecutar($lote)]);
     }
 
     public function calcular(Request $request, LoteClasesExternas $lote): JsonResponse
@@ -97,6 +110,28 @@ class LotesClasesExternasController extends Controller
         return response()->json(['message' => 'Confirmación revertida: la clase ya no se paga.', 'data' => $this->loteRecalculado($clase)]);
     }
 
+    /** Anula el descuento de una clase (tardanza o falta) con motivo obligatorio; la clase se paga sin ese descuento. */
+    public function anularDescuento(Request $request, ClaseExterna $clase): JsonResponse
+    {
+        $this->autorizarClase($request, $clase);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:500']]);
+
+        $this->anulaciones->anular($clase, $request->user('api'), trim($datos['motivo']));
+
+        return response()->json(['message' => 'Descuento anulado: se aplicará al recalcular el ciclo.', 'data' => $this->loteRecalculado($clase)]);
+    }
+
+    /** Vuelve a aplicar el descuento de la clase. */
+    public function revertirAnulacionDescuento(Request $request, ClaseExterna $clase): JsonResponse
+    {
+        $this->autorizarClase($request, $clase);
+        $datos = $request->validate(['motivo' => ['required', 'string', 'min:5', 'max:500']]);
+
+        $this->anulaciones->revertir($clase, $request->user('api'), trim($datos['motivo']));
+
+        return response()->json(['message' => 'Anulación revertida: el descuento vuelve a aplicarse.', 'data' => $this->loteRecalculado($clase)]);
+    }
+
     /** Recalcula los montos estimados del lote para que el panel muestre lo que valen las clases ya confirmadas. */
     private function loteRecalculado(ClaseExterna $clase): array
     {
@@ -139,6 +174,31 @@ class LotesClasesExternasController extends Controller
         ];
     }
 
+    /** @return array{tipo: string, motivo: string, por: ?string, fecha: ?string}|null */
+    private function anulacionVigente(ClaseExterna $c): ?array
+    {
+        $anulacion = $c->anulaciones->first(fn ($a) => $a->estaVigente());
+
+        return $anulacion ? [
+            'tipo' => $anulacion->tipo,
+            'motivo' => $anulacion->motivo,
+            'por' => $anulacion->anulador?->name,
+            'fecha' => $anulacion->updated_at?->toIso8601String(),
+        ] : null;
+    }
+
+    /** Lo que la tardanza le restó a la clase: lo que valía a su tarifa menos lo que se pagó. */
+    private function descuentoTardanza(ClaseExterna $c): float
+    {
+        if ($c->estado !== ClaseExterna::DICTADA || $c->tarifa_aplicada === null) {
+            return 0.0;
+        }
+        $minutos = ValorizarClases::minutosPagados((string) $c->hora_inicio, (string) $c->hora_fin);
+        $bruto = bcadd(bcdiv(bcmul((string) $c->tarifa_aplicada, (string) $minutos, 6), '60', 6), '0.005', 2);
+
+        return max(0.0, (float) bcsub($bruto, (string) $c->monto, 2));
+    }
+
     private function clase(ClaseExterna $c): array
     {
         return [
@@ -156,6 +216,11 @@ class LotesClasesExternasController extends Controller
             'tarifa_aplicada' => $c->tarifa_aplicada !== null ? (float) $c->tarifa_aplicada : null,
             'monto' => (float) $c->monto,
             'observacion' => $c->observacion,
+            // Descuento por llegar tarde ya aplicado en el monto (0 si no hubo o si se anuló).
+            'descuento_tardanza' => $this->descuentoTardanza($c),
+            // Falta de la titular (clase no dictada): descuenta solo a quien cobra con sueldo base.
+            'falta_anulable' => $c->estado === ClaseExterna::NO_DICTADA && $c->titular_colaborador_id !== null,
+            'anulacion' => $this->anulacionVigente($c),
             // Confirmación manual en Agento de una clase «sin confirmar» (vigente, no revertida).
             'confirmada_en_agento' => $c->estaConfirmadaEnAgento(),
             'confirmacion' => $c->estaConfirmadaEnAgento() ? [

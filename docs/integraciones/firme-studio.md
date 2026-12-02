@@ -154,3 +154,30 @@ Endpoints del panel (JWT): `GET /api/clases-externas/lotes`, `GET /api/clases-ex
   - La fórmula de la boleta indica cuántas clases fueron tarde, el porcentaje aplicado y el descuento.
 - **Estados.** Se pagan solo las clases `dictada`. `falta`, `programada`, `cancelada` y `sin_confirmar` no se pagan; una clase `sin_confirmar` se paga cuando se reenvía como `dictada` **o cuando se confirma a mano en Agento**. Esa confirmación (panel «Clases externas» → Revisar lote → «Confirmar», permiso `nominas.calcular`, motivo obligatorio) se guarda aparte, por `clase_id`, en `clases_externas_confirmaciones`: sobrevive al reenvío del lote, queda con quién y por qué, y se puede revertir (`DELETE /api/clases-externas/clases/{clase}/confirmacion`) mientras el lote no esté aprobado, pagado ni anulado. La clase se paga a su titular con su tarifa, sin descuento por tardanza (no hay hora de llegada). Si luego Firme la envía como `dictada`, manda lo que informa Firme.
 - **Suplencias.** Si una clase llega en dos filas con el mismo `clase_id` (la titular con `falta` y quien la dictó con `dictada`), Agento las une en una sola clase: se paga una vez a quien la dictó **con su propia tarifa** (desde diciembre de 2026: reemplazar no cambia el monto; antes se usaba la de la titular). La titular que faltó no cobra esa clase. Dos filas `dictada` con el mismo `clase_id` se rechazan.
+
+## Pago híbrido: sueldo base ajustado por clases
+
+Si la remuneración vigente de la instructora (modo «Por hora») tiene **Sueldo base mensual**, su honorario del período deja de ser la suma de las clases dictadas y pasa a ser ese sueldo ajustado con lo que informa Firme Studio. Todo se valora con la tarifa por hora de la instructora vigente a la fecha de cada clase (mínimo una hora por clase):
+
+| Situación | Efecto |
+|---|---|
+| Dictó una clase suya | Ya está en el sueldo base; solo se descuenta su tardanza (regla del 20 %, desde «Descontar desde») |
+| Cubrió la clase de otra instructora | Suma (con descuento si llegó tarde) |
+| Era la titular y la dictó otra persona | Resta |
+| Era la titular y la clase quedó «no dictada» (falta) | Resta |
+| Cancelada por el estudio, «sin confirmar» u observada | No ajusta |
+
+El resultado nunca baja de cero. Sin sueldo base, la instructora se paga solo por clases dictadas, como antes. El campo se llena en la ficha del colaborador (Cálculo del honorario «Por hora»). Código: `Integraciones/Application/AjusteSueldoBaseClases.php`.
+
+## Anular descuentos por tardanza o falta
+
+En el detalle del lote («Revisar»), quien tenga el permiso `nominas.calcular` puede **anular** el descuento de una clase:
+
+- **Tardanza** (clase dictada con llegada tarde): la clase se paga completa, sin el descuento.
+- **Falta** (clase «no dictada» de una titular): deja de restar del sueldo base. Solo tiene efecto en quien cobra con sueldo base (pago híbrido).
+
+Se exige un motivo (mínimo 5 caracteres) y queda registrado quién y cuándo. La anulación se guarda por el `clase_id` del proveedor, así que **sobrevive a un reenvío del lote**. Se puede restaurar (con motivo): la fila se conserva como evidencia. Solo se puede anular o restaurar mientras el lote esté recibido u observado. Endpoints: `POST /api/clases-externas/clases/{clase}/anular-descuento` y `DELETE /api/clases-externas/clases/{clase}/anulacion-descuento`. Tabla: `clases_externas_anulaciones`.
+
+## Resumen por instructora
+
+En el detalle de un lote hay una pestaña **«Resumen por instructora»** (`GET /api/clases-externas/lotes/{lote}/resumen`, permiso `nominas.ver`). Por cada instructora muestra el sueldo base (o «Por clases»), lo que cubrió y a quién, las clases en que la reemplazaron y quién las dictó, sus faltas, sus tardanzas con su descuento (y las anuladas), las clases canceladas por el estudio o sin confirmar, y el **total estimado**. Es solo lectura y se valora en cada consulta con las tarifas vigentes, igual que el ciclo mensual, así que coincide con la boleta. Código: `Integraciones/Application/ResumenInstructorasDelLote.php`.

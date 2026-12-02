@@ -1,7 +1,8 @@
 import { ReloadOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Descriptions, Drawer, Empty, Input, Select, Skeleton, Space, Table, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Descriptions, Drawer, Empty, Input, Select, Skeleton, Space, Table, Tabs, Tag, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
+import ResumenInstructoras from '../components/ResumenInstructoras';
 import { clasesExternasApi } from '../services/clasesExternasApi';
 
 const ESTADOS = {
@@ -121,6 +122,25 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
     exito: 'Confirmación revertida.',
   });
 
+  const anularDescuento = (c) => pedirMotivo({
+    titulo: c.falta_anulable ? `Anular falta del ${dayjs(c.fecha).format('DD/MM')} ${c.hora_inicio}` : `Anular tardanza del ${dayjs(c.fecha).format('DD/MM')} ${c.hora_inicio}`,
+    descripcion: c.falta_anulable
+      ? `${c.titular} no dictó esta clase. Con la falta anulada no se le descontará del sueldo base (solo aplica a quien cobra con sueldo base).`
+      : `${c.dicto} llegó tarde a esta clase. Con la tardanza anulada se le pagará completa, sin descuento.`,
+    okText: 'Anular descuento',
+    accion: (motivo) => clasesExternasApi.anularDescuento(c.id, motivo),
+    exito: 'Descuento anulado.',
+  });
+
+  const restaurarDescuento = (c) => pedirMotivo({
+    titulo: 'Restaurar descuento',
+    descripcion: 'El descuento de esta clase volverá a aplicarse al recalcular.',
+    okText: 'Restaurar',
+    danger: true,
+    accion: (motivo) => clasesExternasApi.revertirAnulacionDescuento(c.id, motivo),
+    exito: 'Descuento restaurado.',
+  });
+
   const editable = lote && ['recibido', 'observado'].includes(lote.estado);
   const sinConfirmar = lote ? lote.clases.filter((c) => c.estado === 'sin_confirmar' && !c.confirmada_en_agento).length : 0;
 
@@ -154,6 +174,13 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
             <Descriptions.Item label="Monto estimado">{soles(lote.total_estimado)}</Descriptions.Item>
           </Descriptions>
 
+          <Tabs
+            destroyOnHidden
+            items={[
+              {
+                key: 'clases',
+                label: 'Clases',
+                children: (
           <Table
             size="small" rowKey="id" pagination={{ pageSize: 15 }} dataSource={lote.clases} scroll={{ x: 'max-content' }}
             columns={[
@@ -168,19 +195,37 @@ function DetalleLote({ loteId, abierto, onCerrar, onCambio, permisos }) {
                   <Tooltip title={`${c.confirmacion?.por ?? 'Usuario'}: ${c.confirmacion?.motivo ?? ''}`}>
                     <Tag color="green" bordered={false}>Confirmada en Agento</Tag>
                   </Tooltip>
-                ) : v),
+                ) : (
+                  <>
+                    {v}
+                    {c.anulacion && (
+                      <Tooltip title={`${c.anulacion.por ?? 'Usuario'}: ${c.anulacion.motivo}`}>
+                        <Tag color="gold" bordered={false} className="ml-1">{c.anulacion.tipo === 'falta' ? 'Falta anulada' : 'Tardanza anulada'}</Tag>
+                      </Tooltip>
+                    )}
+                  </>
+                )),
               },
               { title: 'Tarifa por hora', dataIndex: 'tarifa_aplicada', align: 'right', render: (v) => (v === null ? '—' : soles(v)) },
               { title: 'Monto estimado', dataIndex: 'monto', align: 'right', render: soles },
+              { title: 'Descuento', dataIndex: 'descuento_tardanza', align: 'right', render: (v) => (v > 0 ? <span className="text-red-500">−{soles(v)}</span> : '—') },
               { title: 'Observación', dataIndex: 'observacion', render: (v) => (v ? <Tag color="orange" bordered={false}>{v}</Tag> : '—') },
               ...(editable && permisos.calcular ? [{
                 title: '',
                 render: (_, c) => {
                   if (c.confirmada_en_agento) return <Button size="small" danger onClick={() => revertirClase(c)}>Revertir</Button>;
                   if (c.estado === 'sin_confirmar') return <Button size="small" type="primary" onClick={() => confirmarClase(c)}>Confirmar</Button>;
+                  if (c.anulacion) return <Button size="small" danger onClick={() => restaurarDescuento(c)}>Restaurar descuento</Button>;
+                  if (c.descuento_tardanza > 0) return <Button size="small" onClick={() => anularDescuento(c)}>Anular tardanza</Button>;
+                  if (c.falta_anulable) return <Tooltip title="Solo descuenta a quien cobra con sueldo base"><Button size="small" onClick={() => anularDescuento(c)}>Anular falta</Button></Tooltip>;
                   return null;
                 },
               }] : []),
+            ]}
+          />
+                ),
+              },
+              { key: 'resumen', label: 'Resumen por instructora', children: <ResumenInstructoras loteId={lote.id} /> },
             ]}
           />
         </Space>

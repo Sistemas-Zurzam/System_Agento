@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
@@ -55,6 +56,12 @@ class ClaseExterna extends Model
     public function estaConfirmadaEnAgento(): bool
     {
         return $this->estado === self::SIN_CONFIRMAR && $this->confirmacion?->estaVigente() === true;
+    }
+
+    /** Anulaciones manuales de descuento (tardanza o falta) de esta clase, por clase_id del proveedor. */
+    public function anulaciones(): HasMany
+    {
+        return $this->hasMany(AnulacionDescuentoClaseExterna::class, 'clase_id', 'clase_id');
     }
 
     public function esSuplencia(): bool
