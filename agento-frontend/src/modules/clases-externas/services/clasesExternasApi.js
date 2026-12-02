@@ -14,4 +14,7 @@ export const clasesExternasApi = {
   // Clase «sin confirmar» en el sistema externo que sí se dictó: se confirma en Agento (motivo obligatorio).
   confirmarClase: (claseId, motivo) => api.post(`/clases-externas/clases/${claseId}/confirmar`, { motivo }).then(datos),
   revertirConfirmacion: (claseId, motivo) => api.delete(`/clases-externas/clases/${claseId}/confirmacion`, { data: { motivo } }).then(datos),
+  resumenLote: (id) => api.get(`/clases-externas/lotes/${id}/resumen`).then(datos),
+  anularDescuento: (claseId, motivo) => api.post(`/clases-externas/clases/${claseId}/anular-descuento`, { motivo }).then(datos),
+  revertirAnulacionDescuento: (claseId, motivo) => api.delete(`/clases-externas/clases/${claseId}/anulacion-descuento`, { data: { motivo } }).then(datos),
 };

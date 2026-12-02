@@ -123,6 +123,7 @@ class ColaboradorResource extends JsonResource
                 'modo_calculo_honorarios' => $remuneracionVigente->modo_calculo_honorarios,
                 'asignacion_familiar' => $remuneracionVigente->asignacion_familiar,
                 'descuento_tardanza_pct' => $remuneracionVigente->descuento_tardanza_pct,
+                'sueldo_base_clases' => $remuneracionVigente->sueldo_base_clases,
                 'vigencia_desde' => $remuneracionVigente->vigencia_desde?->toDateString(),
             ] : null,
             'historial_remunerativo' => $this->whenLoaded('remuneraciones', fn () => $this->remuneraciones->map(fn ($remuneracion) => [
@@ -133,6 +134,7 @@ class ColaboradorResource extends JsonResource
                 'modo_calculo_honorarios' => $remuneracion->modo_calculo_honorarios,
                 'asignacion_familiar' => $remuneracion->asignacion_familiar,
                 'descuento_tardanza_pct' => $remuneracion->descuento_tardanza_pct,
+                'sueldo_base_clases' => $remuneracion->sueldo_base_clases,
                 'vigencia_desde' => $remuneracion->vigencia_desde?->toDateString(),
             ])->values()),
             'historial_horario' => $this->whenLoaded('asignacionesHorario', fn () => $this->asignacionesHorario

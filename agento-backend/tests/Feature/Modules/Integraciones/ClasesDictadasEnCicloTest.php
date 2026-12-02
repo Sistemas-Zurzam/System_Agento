@@ -548,4 +548,220 @@ class ClasesDictadasEnCicloTest extends TestCase
     {
         $this->getJson('/api/me', $this->headers())->assertOk()->assertJsonPath('data.empresa.pago_por_clases_habilitado', true);
     }
+
+    // ----- Pago híbrido: sueldo base ajustado con faltas, tardanzas y reemplazos -----
+
+    private function sueldoBase(Colaborador $c, string $monto): void
+    {
+        $c->remuneraciones()->orderByDesc('vigencia_desde')->orderByDesc('id')->firstOrFail()->update(['sueldo_base_clases' => $monto]);
+    }
+
+    private function honorario(Colaborador $c): float
+    {
+        return (float) $this->linea($this->recibo($c)['ingresos'], 'HONORARIO_BRUTO')['monto'];
+    }
+
+    public function test_con_sueldo_base_una_falta_de_la_titular_descuenta_una_hora_a_su_tarifa(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita'),            // la dictó ella: ya está en el sueldo base
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),   // faltó: −60
+        ]);
+
+        $this->assertEquals(940.0, $this->honorario($this->luchita));
+    }
+
+    public function test_con_sueldo_base_quien_cubre_suma_su_tarifa_y_la_reemplazada_resta_la_suya(): void
+    {
+        $this->tarifa($this->luchita, '80.00');
+        $this->tarifa($this->pepita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $this->sueldoBase($this->pepita, '500.00');
+        $this->recibir([$this->clase('CL-1', 'luchita', 'pepita')]);   // Pepita cubre a Luchita
+
+        $this->assertEquals(920.0, $this->honorario($this->luchita));   // 1000 − 80 (su tarifa)
+        $this->assertEquals(560.0, $this->honorario($this->pepita));    // 500 + 60 (su propia tarifa)
+    }
+
+    public function test_con_sueldo_base_la_tardanza_en_una_clase_propia_descuenta_el_porcentaje(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $tarde = array_replace($this->clase('CL-1', 'luchita', 'luchita'), ['hora_inicio' => '08:00', 'hora_fin' => '08:55', 'hora_llegada' => '08:10']);
+        $this->recibir([$tarde]);
+
+        $honorario = $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO');
+        $this->assertEquals(988.0, $honorario['monto']);   // 1000 − 20% de 60
+        $this->assertStringContainsString('1 clase(s) con llegada tarde', $honorario['formula_texto']);
+    }
+
+    public function test_con_sueldo_base_las_clases_canceladas_y_sin_confirmar_no_ajustan_nada(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita', 'cancelada_estudio'),
+            $this->clase('CL-2', 'luchita', 'luchita', 'sin_confirmar'),
+        ]);
+
+        $this->assertEquals(1000.0, $this->honorario($this->luchita));
+    }
+
+    public function test_con_sueldo_base_el_honorario_nunca_baja_de_cero(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->sueldoBase($this->luchita, '50.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita', 'no_dictada'),
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),
+        ]);
+
+        $this->assertEquals(0.0, $this->honorario($this->luchita));
+    }
+
+    public function test_sin_sueldo_base_se_sigue_pagando_solo_por_clases_dictadas(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->recibir([
+            $this->clase('CL-1', 'luchita', 'luchita'),
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),
+        ]);
+
+        $this->assertEquals(60.0, $this->honorario($this->luchita));
+    }
+
+    // ----- Anular descuentos (tardanza y falta) -----
+
+    private function claseTarde(string $id): array
+    {
+        return array_replace($this->clase($id, 'luchita', 'luchita'), ['hora_inicio' => '08:00', 'hora_fin' => '08:55', 'hora_llegada' => '08:10']);
+    }
+
+    public function test_anular_la_tardanza_paga_la_clase_completa_y_se_puede_restaurar(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->recibir([$this->claseTarde('CL-1')]);
+        $claseId = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+        $monto = fn () => $this->linea($this->recibo($this->luchita)['ingresos'], 'HONORARIO_BRUTO')['monto'];
+
+        $this->assertEquals(48.0, $monto());
+
+        $this->postJson("/api/clases-externas/clases/{$claseId}/anular-descuento", ['motivo' => 'Tráfico justificado'], $this->headers())->assertOk();
+        $this->assertEquals(60.0, $monto());
+
+        $this->deleteJson("/api/clases-externas/clases/{$claseId}/anulacion-descuento", ['motivo' => 'Se anuló por error'], $this->headers())->assertOk();
+        $this->assertEquals(48.0, $monto());
+    }
+
+    public function test_la_anulacion_de_la_tardanza_sobrevive_al_reenvio_del_lote(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->recibir([$this->claseTarde('CL-1')]);
+        $claseId = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+        $this->postJson("/api/clases-externas/clases/{$claseId}/anular-descuento", ['motivo' => 'Tráfico justificado'], $this->headers())->assertOk();
+
+        $this->recibir([$this->claseTarde('CL-1')]);
+
+        $this->assertEquals(60.0, $this->honorario($this->luchita));
+    }
+
+    public function test_anular_la_falta_no_resta_al_sueldo_base(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $this->recibir([$this->clase('CL-1', 'luchita', 'luchita', 'no_dictada')]);
+        $claseId = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+
+        $this->assertEquals(940.0, $this->honorario($this->luchita));
+
+        $this->postJson("/api/clases-externas/clases/{$claseId}/anular-descuento", ['motivo' => 'Permiso autorizado'], $this->headers())->assertOk();
+        $this->assertEquals(1000.0, $this->honorario($this->luchita));
+
+        $this->deleteJson("/api/clases-externas/clases/{$claseId}/anulacion-descuento", ['motivo' => 'Se anuló por error'], $this->headers())->assertOk();
+        $this->assertEquals(940.0, $this->honorario($this->luchita));
+    }
+
+    public function test_anular_descuento_exige_motivo_y_una_clase_con_tardanza_o_falta(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $this->recibir([$this->clase('CL-1', 'luchita', 'luchita'), $this->claseTarde('CL-2')]);
+        $puntual = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+        $tarde = ClaseExterna::where('clase_id', 'CL-2')->value('id');
+
+        $this->postJson("/api/clases-externas/clases/{$tarde}/anular-descuento", [], $this->headers())->assertUnprocessable();
+        $this->postJson("/api/clases-externas/clases/{$puntual}/anular-descuento", ['motivo' => 'No corresponde'], $this->headers())->assertUnprocessable();
+        $this->deleteJson("/api/clases-externas/clases/{$tarde}/anulacion-descuento", ['motivo' => 'Sin anulación previa'], $this->headers())->assertUnprocessable();
+    }
+
+    public function test_el_detalle_del_lote_informa_el_descuento_y_su_anulacion(): void
+    {
+        $this->tarifa($this->luchita, '60.00');
+        $lote = $this->recibir([$this->claseTarde('CL-1')]);
+        $claseId = ClaseExterna::where('clase_id', 'CL-1')->value('id');
+        $this->postJson("/api/clases-externas/lotes/{$lote->id}/calcular", [], $this->headers())->assertOk();
+
+        $this->getJson("/api/clases-externas/lotes/{$lote->id}", $this->headers())
+            ->assertOk()
+            ->assertJsonPath('data.clases.0.descuento_tardanza', 12)
+            ->assertJsonPath('data.clases.0.anulacion', null);
+
+        $this->postJson("/api/clases-externas/clases/{$claseId}/anular-descuento", ['motivo' => 'Tráfico justificado'], $this->headers())->assertOk();
+
+        $this->getJson("/api/clases-externas/lotes/{$lote->id}", $this->headers())
+            ->assertOk()
+            ->assertJsonPath('data.clases.0.descuento_tardanza', 0)
+            ->assertJsonPath('data.clases.0.anulacion.tipo', 'tardanza')
+            ->assertJsonPath('data.clases.0.anulacion.motivo', 'Tráfico justificado');
+    }
+
+    // ----- Resumen por instructora -----
+
+    public function test_el_resumen_por_instructora_muestra_reemplazos_faltas_tardanzas_y_el_total_estimado(): void
+    {
+        $this->tarifa($this->luchita, '80.00');
+        $this->tarifa($this->pepita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $lote = $this->recibir([
+            $this->clase('CL-1', 'luchita', 'pepita'),                      // Pepita cubre a Luchita
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),       // Luchita faltó
+            array_replace($this->clase('CL-3', 'pepita', 'pepita'), ['hora_inicio' => '08:00', 'hora_fin' => '08:55', 'hora_llegada' => '08:10']),
+        ]);
+
+        $respuesta = $this->getJson("/api/clases-externas/lotes/{$lote->id}/resumen", $this->headers())->assertOk()->json('data');
+        $luchita = collect($respuesta)->firstWhere('nombre', 'Luchita');
+        $pepita = collect($respuesta)->firstWhere('nombre', 'Pepita');
+
+        $this->assertSame('sueldo_base', $luchita['modo']);
+        $this->assertCount(1, $luchita['reemplazadas']);
+        $this->assertSame('Pepita', $luchita['reemplazadas'][0]['por']);
+        $this->assertSame('80.00', $luchita['totales']['reemplazadas']);
+        $this->assertCount(1, $luchita['faltas']);
+        $this->assertSame('840.00', $luchita['estimado']);   // 1000 − 80 (la cubrieron) − 80 (falta)
+
+        $this->assertSame('por_clases', $pepita['modo']);
+        $this->assertCount(1, $pepita['cubiertas']);
+        $this->assertSame('Luchita', $pepita['cubiertas'][0]['a']);
+        $this->assertSame('60.00', $pepita['totales']['cubiertas']);
+        $this->assertSame(1, $pepita['propias']);
+        $this->assertSame('12.00', $pepita['totales']['tardanzas']);
+        $this->assertSame('108.00', $pepita['estimado']);   // 60 (cubrió) + 48 (propia con 20 % de tardanza)
+    }
+
+    public function test_el_resumen_por_instructora_coincide_con_el_recibo_del_ciclo(): void
+    {
+        $this->tarifa($this->luchita, '80.00');
+        $this->tarifa($this->pepita, '60.00');
+        $this->sueldoBase($this->luchita, '1000.00');
+        $lote = $this->recibir([
+            $this->clase('CL-1', 'luchita', 'pepita'),
+            $this->clase('CL-2', 'luchita', 'luchita', 'no_dictada'),
+        ]);
+
+        $resumen = collect($this->getJson("/api/clases-externas/lotes/{$lote->id}/resumen", $this->headers())->json('data'));
+
+        $this->assertEquals((float) $resumen->firstWhere('nombre', 'Luchita')['estimado'], $this->honorario($this->luchita));
+        $this->assertEquals((float) $resumen->firstWhere('nombre', 'Pepita')['estimado'], $this->honorario($this->pepita));
+    }
 }

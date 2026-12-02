@@ -4,6 +4,7 @@ namespace App\Modules\Integraciones\Application;
 
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Integraciones\Domain\CalculadoraPagoClases;
+use App\Modules\Integraciones\Models\AnulacionDescuentoClaseExterna;
 use App\Modules\Integraciones\Models\ClaseExterna;
 use App\Modules\Integraciones\Models\ConfirmacionClaseExterna;
 use App\Modules\Personas\Models\Colaborador;
@@ -59,6 +60,12 @@ class ValorizarClases
             ->whereIn('clase_id', $clases->pluck('clase_id')->all())
             ->pluck('clase_id')->flip();
 
+        // Tardanzas anuladas a mano en Agento: esa clase se paga sin el descuento por llegar tarde.
+        $tardanzasAnuladas = AnulacionDescuentoClaseExterna::where('empresa_id', $empresaId)
+            ->where('tipo', AnulacionDescuentoClaseExterna::TARDANZA)->whereNull('revertida_at')
+            ->whereIn('clase_id', $clases->pluck('clase_id')->all())
+            ->pluck('clase_id')->flip();
+
         $entrada = [];
         foreach ($clases as $clase) {
             $confirmada = $clase->estado === ClaseExterna::SIN_CONFIRMAR && $confirmadas->has($clase->clase_id);
@@ -73,7 +80,8 @@ class ValorizarClases
                 // Se paga con la tarifa de quien dictó (también si suplió a otra): reemplazar no cambia el monto.
                 'tarifa_hora' => $this->tarifaHoraVigente($remuneraciones->get($ejecutorId), $clase->fecha),
                 'minutos' => self::minutosPagados((string) $clase->hora_inicio, (string) $clase->hora_fin),
-                'tarde' => ($descuentoDesde === null || $clase->fecha->gte($descuentoDesde))
+                'tarde' => ! $tardanzasAnuladas->has($clase->clase_id)
+                    && ($descuentoDesde === null || $clase->fecha->gte($descuentoDesde))
                     && self::llegoTarde((string) $clase->hora_inicio, $clase->hora_llegada !== null ? (string) $clase->hora_llegada : null, $tolerancia),
                 'descuento_pct' => $propio !== null ? (string) $propio : $porcentajeEmpresa,
             ];

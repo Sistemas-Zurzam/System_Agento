@@ -243,6 +243,8 @@ class ColaboradorController extends Controller
             'asignacion_familiar' => ['nullable', 'numeric', 'min:0'],
             // Solo pago por clases: % propio de descuento por llegar tarde a una clase (vacío = el de la empresa).
             'descuento_tardanza_pct' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            // Solo pago por clases: sueldo base mensual al que se aplican faltas, tardanzas y reemplazos (vacío = pago puro por clases).
+            'sueldo_base_clases' => ['nullable', 'numeric', 'min:0'],
             'vigencia_desde' => ['required', 'date'],
         ]);
 
