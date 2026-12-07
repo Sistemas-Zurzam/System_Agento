@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Modules\Asistencia\Models\AsistenciaIncidencia;
 use App\Modules\Asistencia\Models\AsistenciaResultadoDiario;
 use App\Modules\Asistencia\Models\Horario;
+use App\Modules\Asistencia\Services\PlanificacionRotativaService;
 use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Configuracion\Services\ParametroLaboralService;
 use App\Modules\Nominas\Application\CalcularBoletaColaborador;
@@ -94,6 +95,18 @@ class RotativoPreCalculoTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage(self::HOY);
         $this->calcularOctubre($colaborador);
+    }
+
+    public function test_planificacion_muestra_rotativo_de_la_semana_aunque_su_asignacion_ya_termino(): void
+    {
+        $colaborador = $this->rotativoConAsistenciaHasta('2026-10-22');
+        $colaborador->asignacionesHorario()->update(['vigencia_hasta' => '2026-10-22']);
+
+        $semana = app(PlanificacionRotativaService::class)->consultarSemana(
+            $colaborador->empresa, '2026-10-19', null, true, null,
+        );
+
+        $this->assertContains($colaborador->id, array_column($semana['colaboradores'], 'colaborador_id'));
     }
 
     public function test_cesado_con_rol_pendiente_recibe_boleta_prorrateada_hasta_el_cese(): void
