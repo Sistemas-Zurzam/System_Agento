@@ -41,7 +41,9 @@ final class AfpNetTxtFormatter
             throw AfpNetExportException::valorExcedeLongitud($campo, $valor, $longitud, $colaboradorId);
         }
 
-        return str_pad($valor, $longitud, ' ', STR_PAD_RIGHT);
+        // mb_str_pad: el relleno cuenta caracteres, no bytes. Con str_pad
+        // una Ñ o una tilde (2 bytes en UTF-8) dejaba la línea corta.
+        return mb_str_pad($valor, $longitud, ' ', STR_PAD_RIGHT, 'UTF-8');
     }
 
     /**

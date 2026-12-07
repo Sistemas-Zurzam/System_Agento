@@ -37,6 +37,10 @@ const duracionEnTexto = (minutos) => {
   return `${horas} ${horas === 1 ? 'hora' : 'horas'} y ${resto} ${resto === 1 ? 'minuto' : 'minutos'}`;
 };
 const hora = (valor) => (valor ? dayjs(valor).format('HH:mm') : '—');
+// Fechas sin hora (columnas `date`): la API las envía como medianoche UTC
+// («2026-11-17T00:00:00Z»). Leídas con dayjs() pasan a hora de Perú (UTC−5)
+// y se muestran como el día anterior; se toma solo la parte AAAA-MM-DD.
+const diaDe = (valor) => dayjs(valor ? String(valor).slice(0, 10) : valor);
 const claveEstado = claveEstadoAsistencia;
 
 function EstadoDia({ resultado, mostrarHoras = false }) {
@@ -303,7 +307,7 @@ function ModalResolverConPermiso({ open, incidencia, form, onCancel, onSubmit, s
           className="mb-4"
           type="info"
           showIcon
-          message={`${incidencia.colaborador ? `${incidencia.colaborador.nombres ?? ''} ${incidencia.colaborador.apellidos ?? ''}`.trim() : ''} · ${dayjs(incidencia.fecha).format('DD/MM/YYYY')} · ${(incidencia.tipo ?? '').replaceAll('_', ' ')}`}
+          message={`${incidencia.colaborador ? `${incidencia.colaborador.nombres ?? ''} ${incidencia.colaborador.apellidos ?? ''}`.trim() : ''} · ${diaDe(incidencia.fecha).format('DD/MM/YYYY')} · ${(incidencia.tipo ?? '').replaceAll('_', ' ')}`}
           description="Se creará y aprobará un permiso real para este colaborador — la incidencia quedará resuelta con trazabilidad de ambas acciones."
         />
       )}
@@ -379,22 +383,22 @@ function PerfilAsistencia({ colaborador, loading, onVolver, onReprocesar, reproc
   // DetalleDiaModal (estado local de este componente) en vez del
   // Modal.confirm que usa la vista general.
   const incidencias = <Table size="small" rowKey="id" dataSource={colaborador.incidencias ?? []} columns={[
-    { title: 'Fecha', dataIndex: 'fecha', render: (value) => dayjs(value).format('DD/MM/YYYY') }, { title: 'Tipo', dataIndex: 'tipo', render: (value) => value.replaceAll('_', ' ') },
+    { title: 'Fecha', dataIndex: 'fecha', render: (value) => diaDe(value).format('DD/MM/YYYY') }, { title: 'Tipo', dataIndex: 'tipo', render: (value) => value.replaceAll('_', ' ') },
     { title: 'Descripción', dataIndex: 'descripcion' }, { title: 'Estado', dataIndex: 'estado', render: (value) => <Tag>{value}</Tag> },
     {
       title: 'Acciones', width: 160,
-      render: (_, row) => accionesIncidencia(row, { onEditarMarcaciones: () => setDiaSeleccionado(dayjs(row.fecha)) }),
+      render: (_, row) => accionesIncidencia(row, { onEditarMarcaciones: () => setDiaSeleccionado(diaDe(row.fecha)) }),
     },
   ]} locale={{ emptyText: <Empty description="No hay incidencias en este período" /> }} />;
   const extras = <Table size="small" rowKey="id" dataSource={colaborador.horas_extra ?? []} columns={[
-    { title: 'Fecha', dataIndex: 'fecha', render: (value) => dayjs(value).format('DD/MM/YYYY') }, { title: 'Tasa', dataIndex: 'tasa', render: (value) => `${value}%` },
+    { title: 'Fecha', dataIndex: 'fecha', render: (value) => diaDe(value).format('DD/MM/YYYY') }, { title: 'Tasa', dataIndex: 'tasa', render: (value) => `${value}%` },
     { title: 'Observadas', dataIndex: 'minutos_observados', render: duracion }, { title: 'Aprobadas', dataIndex: 'minutos_aprobados', render: duracion },
     { title: 'Estado', dataIndex: 'estado', render: (value) => <Tag>{value}</Tag> },
     { title: 'Motivo', dataIndex: 'motivo', ellipsis: true, render: (value) => value || '—' },
   ]} locale={{ emptyText: <Empty description="No hay horas extra en este período" /> }} />;
   const permisos = <Table size="small" rowKey="id" dataSource={colaborador.permisos ?? []} columns={[
-    { title: 'Tipo', dataIndex: 'tipo', render: (value) => value.replaceAll('_', ' ') }, { title: 'Desde', dataIndex: 'fecha_inicio', render: (value) => dayjs(value).format('DD/MM/YYYY') },
-    { title: 'Hasta', dataIndex: 'fecha_fin', render: (value) => dayjs(value).format('DD/MM/YYYY') }, { title: 'Motivo', dataIndex: 'motivo' }, { title: 'Estado', dataIndex: 'estado', render: (value) => <Tag>{value}</Tag> },
+    { title: 'Tipo', dataIndex: 'tipo', render: (value) => value.replaceAll('_', ' ') }, { title: 'Desde', dataIndex: 'fecha_inicio', render: (value) => diaDe(value).format('DD/MM/YYYY') },
+    { title: 'Hasta', dataIndex: 'fecha_fin', render: (value) => diaDe(value).format('DD/MM/YYYY') }, { title: 'Motivo', dataIndex: 'motivo' }, { title: 'Estado', dataIndex: 'estado', render: (value) => <Tag>{value}</Tag> },
   ]} locale={{ emptyText: <Empty description="No hay permisos en este período" /> }} />;
   const historial = <Table size="small" rowKey="id" dataSource={colaborador.historial ?? []} columns={[
     { title: 'Fecha y hora', dataIndex: 'fecha', width: 180, render: (value) => dayjs(value).format('DD/MM/YYYY HH:mm:ss') },
@@ -621,7 +625,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
       const eliminados = data.resultados_eliminados_anteriores_ingreso ?? 0;
       const descartados = data.cambios_descartados;
       const totalDescartados = descartados ? Object.values(descartados).reduce((suma, valor) => suma + valor, 0) : 0;
-      const rangoTexto = `${dayjs(data.fecha_desde).format('DD/MM/YYYY')} – ${dayjs(data.fecha_hasta).format('DD/MM/YYYY')}`;
+      const rangoTexto = `${diaDe(data.fecha_desde).format('DD/MM/YYYY')} – ${diaDe(data.fecha_hasta).format('DD/MM/YYYY')}`;
       const conservados = data.conservados_por_ajuste_manual ?? 0;
       message.success(`${data.resultados_procesados} jornadas recalculadas (${rangoTexto})${conservados > 0 ? ` · ${conservados} día(s) con ajuste manual conservado(s)` : ''}${eliminados > 0 ? ` · ${eliminados} resultado(s) anterior(es) al ingreso eliminado(s)` : ''}${descartados ? ` · ${totalDescartados} ajuste(s) manual(es) descartado(s)` : ''}`);
       await cargar();
@@ -1019,7 +1023,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
   const editarJornada = (resultado) => {
     const valores = { entrada: resultado.entrada ? dayjs(resultado.entrada).format('HH:mm') : '', salida: resultado.salida ? dayjs(resultado.salida).format('HH:mm') : '', estado: resultado.estado, motivo: '' };
     Modal.confirm({
-      title: `Editar jornada · ${dayjs(resultado.fecha).format('DD/MM/YYYY')}`,
+      title: `Editar jornada · ${diaDe(resultado.fecha).format('DD/MM/YYYY')}`,
       width: 520,
       content: <div className="mt-4 space-y-3"><div className="grid grid-cols-2 gap-3"><TimePicker className="w-full" format="HH:mm" placeholder="--:--" allowClear defaultValue={valores.entrada ? dayjs(valores.entrada, 'HH:mm') : undefined} onChange={(_, horaTexto) => { valores.entrada = horaTexto; }} /><TimePicker className="w-full" format="HH:mm" placeholder="--:--" allowClear defaultValue={valores.salida ? dayjs(valores.salida, 'HH:mm') : undefined} onChange={(_, horaTexto) => { valores.salida = horaTexto; }} /></div><Select className="w-full" defaultValue={valores.estado} onChange={(value) => { valores.estado = value; }} options={['presente', 'falta_justificada', 'permiso', 'home_office', 'descanso', 'feriado'].map((value) => ({ value, label: value.replaceAll('_', ' ') }))} /><Input.TextArea rows={3} placeholder="Motivo obligatorio de la corrección" onChange={(event) => { valores.motivo = event.target.value; }} /></div>,
       okText: 'Guardar corrección', cancelText: 'Cancelar',
@@ -1045,7 +1049,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
   const abrirModalPermiso = (row) => {
     setIncidenciaParaPermiso(row);
     permisoIncidenciaForm.resetFields();
-    permisoIncidenciaForm.setFieldsValue({ tipo: 'personal', fechas: [dayjs(row.fecha), dayjs(row.fecha)] });
+    permisoIncidenciaForm.setFieldsValue({ tipo: 'personal', fechas: [diaDe(row.fecha), diaDe(row.fecha)] });
     setPermisoIncidenciaModalOpen(true);
   };
 
@@ -1113,7 +1117,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
     // 027-2021-MTPE/14: "semana" para el descanso es un ciclo de 7 días,
     // no necesariamente la semana calendario lunes-domingo), no la semana
     // calendario. El sustitutorio siempre es posterior al día trabajado.
-    const diaTrabajado = dayjs(row.fecha);
+    const diaTrabajado = diaDe(row.fecha);
     const limiteCiclo = diaTrabajado.add(6, 'day');
     const valores = { fecha_sustitutoria: null, motivo: '' };
     Modal.confirm({
@@ -1276,7 +1280,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
 
   const columnasResumen = useMemo(() => [
     { title: 'Colaborador', dataIndex: ['colaborador', 'nombre_completo'], render: (nombre, row) => <div><div className="font-medium">{nombre}</div><Text type="secondary" className="text-xs">{row.colaborador.legajo} · {row.colaborador.area ?? 'Sin área'}</Text></div> },
-    { title: 'Fecha', dataIndex: 'fecha', width: 115, render: (value) => dayjs(value).format('DD/MM/YYYY') },
+    { title: 'Fecha', dataIndex: 'fecha', width: 115, render: (value) => diaDe(value).format('DD/MM/YYYY') },
     { title: 'Entrada', dataIndex: 'entrada', width: 90, render: hora }, { title: 'Salida', dataIndex: 'salida', width: 90, render: hora },
     { title: 'Trabajado', dataIndex: 'minutos_trabajados', width: 115, render: duracion }, { title: 'Tardanza', dataIndex: 'minutos_tardanza', width: 105, render: duracion },
     { title: 'H. extra', dataIndex: 'minutos_extra_observados', width: 105, render: duracion },
@@ -1354,8 +1358,8 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
     <Card styles={{ body: { padding: 0 } }}><Table size="small" rowKey="id" dataSource={permisosFiltrados} columns={[
       { title: 'Colaborador', dataIndex: ['colaborador', 'nombre_completo'], render: (value, row) => <div><div className="font-medium">{value}</div><Text type="secondary" className="text-xs">{row.colaborador.legajo} · {row.colaborador.area ?? 'Sin área'}</Text></div> },
       { title: 'Tipo', dataIndex: 'tipo', render: (value) => value.replaceAll('_', ' ') },
-      { title: 'Fecha inicio', dataIndex: 'fecha_inicio', render: (value) => dayjs(value).format('DD/MM/YYYY') },
-      { title: 'Fecha fin', dataIndex: 'fecha_fin', render: (value) => dayjs(value).format('DD/MM/YYYY') },
+      { title: 'Fecha inicio', dataIndex: 'fecha_inicio', render: (value) => diaDe(value).format('DD/MM/YYYY') },
+      { title: 'Fecha fin', dataIndex: 'fecha_fin', render: (value) => diaDe(value).format('DD/MM/YYYY') },
       { title: 'Motivo', dataIndex: 'motivo', ellipsis: true },
       { title: 'Estado', dataIndex: 'estado', width: 110, render: (value) => <Tag color={value === 'aprobado' ? 'green' : value === 'rechazado' ? 'red' : 'gold'}>{value}</Tag> },
       { title: 'Origen', dataIndex: 'origen', width: 110, render: (value) => (value === 'portal' ? <Tag color="blue">Portal gerencia</Tag> : 'RR. HH.') },
@@ -1369,7 +1373,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
       {[['todos', 'Todas', <SendOutlined key="todas" />], ['pendiente_responsable', 'Pend. responsable', <ExclamationCircleOutlined key="responsable" />], ['pendiente_rrhh', 'Pend. RR.HH.', <SafetyCertificateOutlined key="rrhh" />], ['finalizada', 'Historial', <HistoryOutlined key="historial" />]].map(([value, label, icon]) => <Button key={value} type={estadoSolicitud === value ? 'primary' : 'default'} ghost={estadoSolicitud === value} icon={icon} onClick={() => setEstadoSolicitud(value)}>{label}</Button>)}
     </div>
     <Card styles={{ body: { padding: 0 } }}><Table size="small" rowKey="id" dataSource={solicitudesFiltradas} columns={[
-      { title: 'Fecha', dataIndex: 'fecha_inicio', width: 105, render: (value, row) => row.fecha_inicio === row.fecha_fin ? dayjs(value).format('DD/MM/YYYY') : `${dayjs(value).format('DD/MM')} - ${dayjs(row.fecha_fin).format('DD/MM/YYYY')}` },
+      { title: 'Fecha', dataIndex: 'fecha_inicio', width: 105, render: (value, row) => row.fecha_inicio === row.fecha_fin ? diaDe(value).format('DD/MM/YYYY') : `${diaDe(value).format('DD/MM')} - ${diaDe(row.fecha_fin).format('DD/MM/YYYY')}` },
       { title: 'Tipo', dataIndex: 'tipo', width: 140, render: (value) => value.replaceAll('_', ' ') },
       { title: 'Colaboradores', dataIndex: 'colaboradores', render: (items) => <div>{items.slice(0, 2).map((item) => item.nombre_completo).join(', ')}{items.length > 2 ? ` y ${items.length - 2} más` : ''}</div> },
       { title: 'Área', dataIndex: 'area', width: 150, render: (value) => value ?? 'Varias áreas' },
@@ -1416,7 +1420,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
         },
       }}
       columns={[
-      { title: 'Fecha', dataIndex: 'fecha', width: 110, render: (value) => dayjs(value).format('DD/MM/YYYY') },
+      { title: 'Fecha', dataIndex: 'fecha', width: 110, render: (value) => diaDe(value).format('DD/MM/YYYY') },
       { title: 'Colaborador', render: (_, row) => `${row.colaborador?.nombres ?? ''} ${row.colaborador?.apellidos ?? ''}`.trim() },
       { title: 'Tipo', dataIndex: 'tipo', width: 170, render: (value) => value.replaceAll('_', ' ') },
       { title: 'Descripción', dataIndex: 'descripcion', ellipsis: true },
@@ -1554,7 +1558,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
       onChange: setHorasExtraSeleccionadas,
       selections: [Table.SELECTION_ALL, Table.SELECTION_NONE],
     }} columns={[
-    { title: 'Fecha', dataIndex: 'fecha', width: 110, render: (value) => dayjs(value).format('DD/MM/YYYY') },
+    { title: 'Fecha', dataIndex: 'fecha', width: 110, render: (value) => diaDe(value).format('DD/MM/YYYY') },
     { title: 'Colaborador', render: (_, row) => `${row.colaborador?.nombres ?? ''} ${row.colaborador?.apellidos ?? ''}`.trim() },
     { title: 'Tasa', dataIndex: 'tasa', width: 75, render: (value) => <Tag>{value}%</Tag> },
     { title: 'Observadas', dataIndex: 'minutos_observados', width: 105, render: duracion },
@@ -1580,15 +1584,15 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
 
   const vistaImportaciones = <Card styles={{ body: { padding: 0 } }}><Table size="small" rowKey="id" dataSource={importaciones} columns={[
     { title: 'Archivo', dataIndex: 'archivo_nombre', ellipsis: true },
-    { title: 'Período', width: 210, render: (_, row) => `${dayjs(row.fecha_minima).format('DD/MM/YYYY')} – ${dayjs(row.fecha_maxima).format('DD/MM/YYYY')}` },
+    { title: 'Período', width: 210, render: (_, row) => `${diaDe(row.fecha_minima).format('DD/MM/YYYY')} – ${diaDe(row.fecha_maxima).format('DD/MM/YYYY')}` },
     { title: 'Total', dataIndex: 'filas_totales', width: 80 }, { title: 'Nuevas', dataIndex: 'filas_nuevas', width: 80 },
     { title: 'Idénticas', dataIndex: 'filas_duplicadas', width: 90 }, { title: 'Observadas', dataIndex: 'filas_observadas', width: 95 },
     { title: 'Estado', dataIndex: 'estado', width: 110, render: (value) => <Tag color={value === 'completada' ? 'green' : 'gold'}>{value}</Tag> },
   ]} pagination={{ pageSize: 15, size: 'small' }} locale={{ emptyText: <Empty description="No hay importaciones registradas" /> }} /></Card>;
 
   const vistaPeriodos = <div className="space-y-3">{puedeGestionarPeriodos && <div className="flex justify-end"><Button type="primary" icon={<PlusOutlined />} onClick={() => setPeriodoModalOpen(true)}>Nuevo período</Button></div>}<Card styles={{ body: { padding: 0 } }}><Table size="small" rowKey="id" dataSource={periodos} columns={[
-    { title: 'Desde', dataIndex: 'fecha_inicio', render: (value) => dayjs(value).format('DD/MM/YYYY') },
-    { title: 'Hasta', dataIndex: 'fecha_fin', render: (value) => dayjs(value).format('DD/MM/YYYY') },
+    { title: 'Desde', dataIndex: 'fecha_inicio', render: (value) => diaDe(value).format('DD/MM/YYYY') },
+    { title: 'Hasta', dataIndex: 'fecha_fin', render: (value) => diaDe(value).format('DD/MM/YYYY') },
     { title: 'Versión', dataIndex: 'version', width: 80 },
     { title: 'Estado', dataIndex: 'estado', render: (value, row) => <Space size={4}><Tag color={value === 'abierto' ? 'green' : value === 'cerrado' ? 'gold' : 'blue'}>{value.replaceAll('_', ' ')}</Tag>{row.cobertura_estado === 'en_proceso' && <Tag icon={<ReloadOutlined spin />} color="processing">verificando cobertura</Tag>}</Space> },
     { title: 'Acciones', width: 340, render: (_, row) => puedeGestionarPeriodos ? <Space size={3}>{row.estado === 'abierto' && <><Button size="small" loading={coberturaEnProceso[row.id]} disabled={coberturaEnProceso[row.id]} onClick={() => handleVerificarPeriodo(row)}>Verificar asistencia</Button><Button size="small" loading={coberturaEnProceso[row.id]} disabled={coberturaEnProceso[row.id]} onClick={() => handleCerrarPeriodo(row)}>Cerrar</Button></>}{row.estado === 'cerrado' && <><Button size="small" type="primary" onClick={() => solicitarDecision('Enviar período a Nómina', `/asistencia/periodos/${row.id}`, 'enviar_nomina')}>Enviar a Nómina</Button><Button size="small" onClick={() => solicitarDecision('Reabrir período', `/asistencia/periodos/${row.id}`, 'reabrir')}>Reabrir</Button></>}</Space> : '—' },
