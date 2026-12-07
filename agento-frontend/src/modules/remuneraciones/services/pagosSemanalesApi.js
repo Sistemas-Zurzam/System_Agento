@@ -16,15 +16,35 @@ export const pagosSemanalesApi = {
   anular: (id, motivo) => api.post(`/pagos-semanales/${id}/anular`, { motivo }).then(datos),
   pagar: (id, referenciaPago) => api.post(`/pagos-semanales/${id}/pagar`, { referencia_pago: referenciaPago || null }).then(datos),
   descargarBbva: async (lote) => {
-    const respuesta = await api.post(`/pagos-semanales/${lote.id}/bbva-netcash/exportar`, {}, { responseType: 'blob' });
+    const respuesta = await conErrorLegible(api.post(`/pagos-semanales/${lote.id}/bbva-netcash/exportar`, {}, { responseType: 'blob' }));
     guardarArchivo(respuesta, `BBVA_NETCASH_4TA_${lote.semana_iso}.txt`);
   },
   /** Reporte de sustento del lote: formato 'xlsx' o 'pdf'. */
   descargarReporte: async (lote, formato) => {
-    const respuesta = await api.get(`/pagos-semanales/${lote.id}/reporte/${formato}`, { responseType: 'blob' });
+    const respuesta = await conErrorLegible(api.get(`/pagos-semanales/${lote.id}/reporte/${formato}`, { responseType: 'blob' }));
     guardarArchivo(respuesta, `REPORTE_PAGO_SEMANAL_${lote.semana_iso}.${formato}`);
   },
 };
+
+/**
+ * Con responseType 'blob' el JSON de error (422, 403...) también llega como
+ * Blob y la pantalla no puede leer `message` ni `errors`. Se convierte de
+ * vuelta a objeto para que se muestre el motivo real del backend.
+ */
+async function conErrorLegible(peticion) {
+  try {
+    return await peticion;
+  } catch (error) {
+    if (error?.response?.data instanceof Blob) {
+      try {
+        error.response.data = JSON.parse(await error.response.data.text());
+      } catch {
+        // La respuesta no es JSON: se conserva el mensaje genérico.
+      }
+    }
+    throw error;
+  }
+}
 
 function guardarArchivo(respuesta, nombreAlterno) {
   const disposicion = respuesta.headers['content-disposition'] || '';
