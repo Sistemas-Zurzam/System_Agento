@@ -83,6 +83,17 @@ El responsable de Nóminas eligió expresamente "Autorizo tocar Nóminas" para q
 
 **Verificación (tests ejecutados el 2026-11-30):** la suite completa de esta rama, con todos estos cambios, pasó: 984 tests en verde, 2 omitidos, 0 fallos. Falta comparar los tests de Nóminas contra `dev` y revisar `git diff dev...<rama> --stat -- agento-backend/app/Modules/Nominas`. `AsegurarCoberturaAsistenciaPeriodo::detectarFaltantes()` (Asistencia) usa el mismo criterio de elegibilidad que `VerificarConsistenciaAsistenciaCiclo` y no se modificó: para un periodo de un vínculo anterior, podría no exigir cobertura a quien reingresó.
 
+### Excepción autorizada a la regla permanente (2026-12-07): TXT de AFPnet con Ñ y tildes
+
+El responsable de Nóminas autorizó ("Sí, autorizo") corregir el exportador TXT de AFPnet, que fallaba con HTTP 500 («Línea AFPnet TXT con longitud incorrecta: 140 (esperado 141)») cuando un nombre llevaba Ñ o tilde.
+
+| Archivo de Nóminas | Cambio |
+|---|---|
+| `Infrastructure/AfpNet/Export/AfpNetTxtFormatter.php` | `texto()` rellena con `mb_str_pad` (cuenta caracteres) en vez de `str_pad` (cuenta bytes) |
+| `tests/Unit/Modules/Nominas/AfpNetTxtExporterTest.php` | Nuevo: líneas de 141 caracteres con BRICEÑO, MUÑOZ, PEÑA y JOSÉ |
+
+Sigue abierto: el TXT sale en UTF-8. Si AFPnet rechaza la Ñ al cargarlo, hay que cambiar `AfpNetTxtFormatter::ENCODING` (por ejemplo a ISO-8859-1, como PLAME).
+
 ## Impacto en Nóminas: ninguno
 
 Los cambios de esta rama que son transversales se revisaron uno por uno. Donde habrían alterado a Nóminas, se conserva el comportamiento de `main` **sin editar archivos de Nóminas**.
