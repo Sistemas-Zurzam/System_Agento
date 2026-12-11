@@ -94,6 +94,18 @@ El responsable de Nóminas autorizó ("Sí, autorizo") corregir el exportador TX
 
 Sigue abierto: el TXT sale en UTF-8. Si AFPnet rechaza la Ñ al cargarlo, hay que cambiar `AfpNetTxtFormatter::ENCODING` (por ejemplo a ISO-8859-1, como PLAME).
 
+### Excepción autorizada a la regla permanente (2026-12-11): «Generar comisiones»
+
+El responsable de Nóminas pidió implementar el botón «Generar comisiones» (propuesta 2) para varios colaboradores a la vez. Solo agrega código; no cambia el cálculo ni los endpoints existentes.
+
+| Archivo de Nóminas | Cambio |
+|---|---|
+| `Application/GenerarComisiones.php` | Nuevo. Ciclo calculado: registra `COMISION` en `colaborador_conceptos_periodo` (mismo camino que el engranaje) y recalcula solo esas boletas con `BoletaService::recalcularBoleta`, todo o nada. Ciclo pagado: reutiliza `PlanillaComplementariaService::crearComisiones`. Cerrado u otro estado: 422 |
+| `Http/Controllers/ComisionesController.php` + `routes/api.php` | `GET /api/ciclos-remunerativos/{ciclo}/comisiones/candidatos` y `POST /api/ciclos-remunerativos/{ciclo}/comisiones` (permiso `nominas.calcular`, pertenencia antes de validar) |
+| `tests/Feature/Modules/Nominas/GenerarComisionesTest.php` | Nuevo |
+| `Models/PlanillaComplementaria.php` | `PREFIJO_COMISIONES`, `esDeComisiones()`, `etiquetaPago()` («COMISIONES NOV2026 L1»; las demás siguen «COMPLEMENTARIA 186»), `sufijoArchivo()` y `numeroLoteComisiones()`. Archivo: `BBVA_COMISIONES_LIVEX_2026-11_LOTE1.txt`. Pint reformateó el archivo (solo formato) |
+| `Services/PlanillaComplementariaService.php` + `Http/Controllers/PlanillaComplementariaController.php` | La referencia de los TXT BCP/BBVA y el nombre del archivo usan `etiquetaPago()`; el consolidado dice «COMISIONES …» si todos los lotes son de comisiones. `crearComisiones()` usa la constante del nombre |
+
 ## Impacto en Nóminas: ninguno
 
 Los cambios de esta rama que son transversales se revisaron uno por uno. Donde habrían alterado a Nóminas, se conserva el comportamiento de `main` **sin editar archivos de Nóminas**.

@@ -3,6 +3,7 @@
 namespace App\Modules\Nominas\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Configuracion\Models\Empresa;
 use App\Modules\Configuracion\Models\EmpresaCuentaBancaria;
 use App\Modules\Nominas\Infrastructure\PlanillaComplementaria\Export\ComisionesHorasExtraExcelExporter;
 use App\Modules\Nominas\Infrastructure\PlanillaComplementaria\Export\PlanillaComplementariaExcelExporter;
@@ -413,7 +414,7 @@ class PlanillaComplementariaController extends Controller
         $cuenta = EmpresaCuentaBancaria::with('banco')->where('empresa_id', $empresa->id)->whereKey($datos['cuenta_cargo_id'])->where('activo', true)->firstOrFail();
         abort_unless($cuenta->banco?->codigo === 'bcp', 422, 'La cuenta de cargo debe ser BCP.');
         $contenido = $this->service->exportarBcp($empresa, $complementaria, $cuenta, $datos['fecha_proceso'], $datos['subtipo']);
-        return response($contenido, 200, ['Content-Type' => 'text/plain; charset=Windows-1252', 'Content-Disposition' => 'attachment; filename="TELECREDITO_COMPLEMENTARIA_'.$complementaria->id.'.txt"']);
+        return response($contenido, 200, ['Content-Type' => 'text/plain; charset=Windows-1252', 'Content-Disposition' => 'attachment; filename="'.$this->nombreTxt('TELECREDITO', $complementaria, $empresa).'"']);
     }
 
     public function exportarBbva(Request $request, PlanillaComplementaria $complementaria): Response
@@ -423,7 +424,19 @@ class PlanillaComplementariaController extends Controller
         $cuenta = EmpresaCuentaBancaria::with('banco')->where('empresa_id', $empresa->id)->where('activo', true)->where('uso', 'haberes')->whereHas('banco', fn ($q) => $q->where('codigo', 'bbva'))->orderByDesc('es_predeterminada')->first();
         abort_unless($cuenta, 422, 'La empresa no tiene una cuenta BBVA activa para haberes.');
         $contenido = $this->service->exportarBbva($empresa, $complementaria, $cuenta, $datos['subtipo']);
-        return response($contenido, 200, ['Content-Type' => 'text/plain; charset=Windows-1252', 'Content-Disposition' => 'attachment; filename="BBVA_COMPLEMENTARIA_'.$complementaria->id.'.txt"']);
+        return response($contenido, 200, ['Content-Type' => 'text/plain; charset=Windows-1252', 'Content-Disposition' => 'attachment; filename="'.$this->nombreTxt('BBVA', $complementaria, $empresa).'"']);
+    }
+
+    /**
+     * Ej. BBVA_COMISIONES_LIVEX_2026-11_LOTE1.txt o BBVA_COMPLEMENTARIA_LIVEX_190.txt —
+     * empresa con el mismo formato que el TXT del ciclo (BbvaNetCashFilenameBuilder).
+     */
+    private function nombreTxt(string $banco, PlanillaComplementaria $complementaria, Empresa $empresa): string
+    {
+        $tipo = $complementaria->esDeComisiones() ? 'COMISIONES' : 'COMPLEMENTARIA';
+        $empresaSlug = Str::upper(Str::slug((string) $empresa->nombre_comercial, '_'));
+
+        return "{$banco}_{$tipo}_{$empresaSlug}_{$complementaria->sufijoArchivo()}.txt";
     }
 
     public function exportarBcpMasivo(Request $request, CicloRemunerativo $ciclo): Response
