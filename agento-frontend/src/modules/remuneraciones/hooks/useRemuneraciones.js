@@ -473,6 +473,17 @@ export function useRemuneraciones() {
     return data.data;
   }, []);
 
+  // «Generar comisiones»: el backend decide el destino (boleta o complementaria) según el estado del ciclo.
+  const fetchCandidatosComisiones = useCallback(async (cicloId) => {
+    const { data } = await api.get(`/ciclos-remunerativos/${cicloId}/comisiones/candidatos`);
+    return data.data;
+  }, []);
+
+  const generarComisiones = useCallback(async (cicloId, comisiones, motivo) => {
+    const { data } = await api.post(`/ciclos-remunerativos/${cicloId}/comisiones`, { comisiones, motivo });
+    return data.data;
+  }, []);
+
   const actualizarConfiguracionNomina = useCallback(async (colaboradorId, values) => {
     const { data } = await api.put(`/colaboradores/${colaboradorId}/configuracion-nomina`, values);
     return data.data;
@@ -888,6 +899,8 @@ export function useRemuneraciones() {
     actualizarConfiguracionNomina,
     confirmarSuspensionRenta4ta,
     recalcularBoleta,
+    fetchCandidatosComisiones,
+    generarComisiones,
     fetchConceptosPeriodo,
     registrarConceptoPeriodo,
     registrarHorasExtraEnBoleta,

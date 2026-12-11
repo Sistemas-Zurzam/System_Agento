@@ -71,7 +71,7 @@ class PlanillaComplementariaService
     {
         $boletaIds = array_column($comisiones, 'boleta_id');
         $montos = collect($comisiones)->keyBy('boleta_id');
-        $item = PlanillaComplementaria::create(['empresa_id' => $empresa->id, 'ciclo_id' => $ciclo->id, 'nombre' => 'Comisiones pendientes '.$ciclo->nombre, 'motivo' => $motivo, 'estado' => 'calculada', 'creado_por' => $usuarioId]);
+        $item = PlanillaComplementaria::create(['empresa_id' => $empresa->id, 'ciclo_id' => $ciclo->id, 'nombre' => PlanillaComplementaria::PREFIJO_COMISIONES.' '.$ciclo->nombre, 'motivo' => $motivo, 'estado' => 'calculada', 'creado_por' => $usuarioId]);
         $item = $this->agregarColaboradores($empresa, $item, $boletaIds);
         $concepto = ConceptoRemuneracion::where('codigo', 'COMISION')->where('activo', true)->firstOrFail();
         foreach ($item->detalles as $detalle) {
@@ -1875,13 +1875,13 @@ class PlanillaComplementariaService
 
     public function exportarBcp(Empresa $empresa, PlanillaComplementaria $item, $cuenta, string $fechaProceso, string $subtipo): string
     {
-        return TelecreditoBcpTxtExporter::generar($cuenta, str_replace('-', '', $fechaProceso), $subtipo, 'COMPLEMENTARIA '.$item->id, $this->boletasDePago($empresa, $item, $subtipo));
+        return TelecreditoBcpTxtExporter::generar($cuenta, str_replace('-', '', $fechaProceso), $subtipo, $item->etiquetaPago(), $this->boletasDePago($empresa, $item, $subtipo));
     }
 
     public function exportarBbva(Empresa $empresa, PlanillaComplementaria $item, $cuenta, string $subtipo): string
     {
         try {
-            return BbvaNetCashTxtExporter::generar($cuenta, $subtipo, 'COMPLEMENTARIA '.$item->id, $this->boletasDePago($empresa, $item, $subtipo));
+            return BbvaNetCashTxtExporter::generar($cuenta, $subtipo, $item->etiquetaPago(), $this->boletasDePago($empresa, $item, $subtipo));
         } catch (BbvaNetCashExportException $e) {
             throw ValidationException::withMessages(['bbva_netcash' => $e->getMessage()]);
         }
@@ -1890,14 +1890,28 @@ class PlanillaComplementariaService
     /** @param array<int, int> $itemIds */
     public function exportarBcpMasivo(Empresa $empresa, array $itemIds, $cuenta, string $fechaProceso, string $subtipo): string
     {
-        return TelecreditoBcpTxtExporter::generar($cuenta, str_replace('-', '', $fechaProceso), $subtipo, 'REINTEGROS '.now()->format('Ymd-His'), $this->boletasDePagoMasivo($empresa, $itemIds, $subtipo));
+        return TelecreditoBcpTxtExporter::generar($cuenta, str_replace('-', '', $fechaProceso), $subtipo, $this->etiquetaMasivo($empresa, $itemIds), $this->boletasDePagoMasivo($empresa, $itemIds, $subtipo));
+    }
+
+    /**
+     * Referencia del TXT consolidado: «COMISIONES …» si todos los lotes son de
+     * comisiones; si no, «REINTEGROS …» como hasta ahora.
+     *
+     * @param  array<int, int>  $itemIds
+     */
+    private function etiquetaMasivo(Empresa $empresa, array $itemIds): string
+    {
+        $items = PlanillaComplementaria::where('empresa_id', $empresa->id)->whereIn('id', $itemIds)->get(['id', 'nombre']);
+        $soloComisiones = $items->isNotEmpty() && $items->every(fn (PlanillaComplementaria $item) => $item->esDeComisiones());
+
+        return ($soloComisiones ? 'COMISIONES ' : 'REINTEGROS ').now()->format('Ymd-His');
     }
 
     /** @param array<int, int> $itemIds */
     public function exportarBbvaMasivo(Empresa $empresa, array $itemIds, $cuenta, string $subtipo): string
     {
         try {
-            return BbvaNetCashTxtExporter::generar($cuenta, $subtipo, 'REINTEGROS '.now()->format('Ymd-His'), $this->boletasDePagoMasivo($empresa, $itemIds, $subtipo));
+            return BbvaNetCashTxtExporter::generar($cuenta, $subtipo, $this->etiquetaMasivo($empresa, $itemIds), $this->boletasDePagoMasivo($empresa, $itemIds, $subtipo));
         } catch (BbvaNetCashExportException $e) {
             throw ValidationException::withMessages(['bbva_netcash' => $e->getMessage()]);
         }

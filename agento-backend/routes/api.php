@@ -34,6 +34,7 @@ use App\Modules\Nominas\Http\Controllers\LiquidacionCeseController;
 use App\Modules\Nominas\Http\Controllers\NominaImportacionHistoricaController;
 use App\Modules\Nominas\Http\Controllers\PagoSemanalZazuController;
 use App\Modules\Nominas\Http\Controllers\PagoSemanalZazuIntegracionController;
+use App\Modules\Nominas\Http\Controllers\ComisionesController;
 use App\Modules\Nominas\Http\Controllers\PlanillaComplementariaController;
 use App\Modules\Nominas\Http\Controllers\PropuestaConceptoController;
 use App\Modules\Nominas\Http\Controllers\SunatCatalogoController;
@@ -368,6 +369,9 @@ Route::middleware('jwt')->group(function () {
     Route::get('/ciclos-remunerativos/{ciclo}/complementarias/descuentos', [PlanillaComplementariaController::class, 'descuentos'])->middleware('permiso:nominas.calcular');
     Route::post('/ciclos-remunerativos/{ciclo}/complementarias/reintegrar-descuentos', [PlanillaComplementariaController::class, 'reintegrarDescuentos'])->middleware('permiso:nominas.calcular');
     Route::post('/ciclos-remunerativos/{ciclo}/complementarias/comisiones', [PlanillaComplementariaController::class, 'comisiones'])->middleware('permiso:nominas.calcular');
+    // «Generar comisiones»: a la boleta si el ciclo está calculado, a una complementaria si está pagado.
+    Route::get('/ciclos-remunerativos/{ciclo}/comisiones/candidatos', [ComisionesController::class, 'candidatos'])->middleware('permiso:nominas.calcular');
+    Route::post('/ciclos-remunerativos/{ciclo}/comisiones', [ComisionesController::class, 'generar'])->middleware('permiso:nominas.calcular');
     Route::get('/ciclos-remunerativos/{ciclo}/complementarias/feriados-historicos', [PlanillaComplementariaController::class, 'feriadosDisponibles'])->middleware('permiso:nominas.calcular');
     Route::get('/ciclos-remunerativos/{ciclo}/complementarias/horas-extra-pendientes', [PlanillaComplementariaController::class, 'horasExtraPendientes'])->middleware('permiso:nominas.calcular');
     Route::post('/ciclos-remunerativos/{ciclo}/complementarias/horas-extra', [PlanillaComplementariaController::class, 'crearConHorasExtra'])->middleware('permiso:nominas.calcular');

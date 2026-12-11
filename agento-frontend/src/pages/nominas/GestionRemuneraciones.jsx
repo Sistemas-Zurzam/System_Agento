@@ -18,7 +18,6 @@ import {
   PlusOutlined,
   PrinterOutlined,
   ReloadOutlined,
-  SendOutlined,
   SettingOutlined,
   TeamOutlined,
   UnlockOutlined,
@@ -33,6 +32,7 @@ import BoletasImprimirMasivoModal from '../../modules/remuneraciones/components/
 import ComprobanteRhModal from '../../modules/remuneraciones/components/ComprobanteRhModal';
 import ConfiguracionNominaModal from '../../modules/remuneraciones/components/ConfiguracionNominaModal';
 import SuspensionRenta4taModal from '../../modules/remuneraciones/components/SuspensionRenta4taModal';
+import GenerarComisionesModal from '../../modules/remuneraciones/components/GenerarComisionesModal';
 import ConsumoComidaTab from '../../modules/remuneraciones/components/ConsumoComidaTab';
 import CtsGratificacionesTab from '../../modules/remuneraciones/components/CtsGratificacionesTab';
 import AfpNetModal from '../../modules/remuneraciones/components/AfpNetModal';
@@ -87,17 +87,6 @@ const estadoVisualCiclo = (ciclo) => {
   }
   return ciclo.estado;
 };
-
-/** Botones que el mockup de referencia muestra pero que no tienen todavía
- * una implementación real detrás (archivo bancario, formatos oficiales
- * SUNAT/AFP, generación de contratos, etc.) — se muestran deshabilitados
- * con un tooltip, igual que el resto de módulos "próximamente" del
- * Sidebar, en vez de fingir una funcionalidad que no existe. */
-const ACCIONES_PROXIMAMENTE = [
-  { key: 'proyeccion', label: 'Proyección Semanal', icon: <CalendarOutlined /> },
-  { key: 'pagos', label: 'Pagos Masivos', icon: <SendOutlined /> },
-  { key: 'contratos', label: 'Contratos', icon: <FileTextOutlined /> },
-];
 
 // Último envío de la boleta por correo en este ciclo (ver BoletaController::index).
 function EstadoEnvioCorreo({ envio, boleta }) {
@@ -257,7 +246,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
     resumenBeneficio, resumenBeneficioLoading, fetchResumenBeneficio, calcularBeneficio, pagarBeneficio,
     registrarDepositosCts, descargarBoletaCts, descargarBoletasCts, previsualizarEnvioCts, enviarBoletasCtsPorCorreo,
     validarTxtCtsBbva, exportarTxtCtsBbva, previsualizarCtsExcel, importarCtsExcel,
-    actualizarConfiguracionNomina, confirmarSuspensionRenta4ta, recalcularBoleta,
+    actualizarConfiguracionNomina, confirmarSuspensionRenta4ta, recalcularBoleta, fetchCandidatosComisiones, generarComisiones,
     fetchConceptosPeriodo, registrarConceptoPeriodo, registrarHorasExtraEnBoleta, actualizarConceptoPeriodo, eliminarConceptoPeriodo,
     previsualizacion, previsualizacionLoading, fetchPrevisualizacion, exportarPrevisualizacionExcel, fetchPrevisualizacionDatosReporte,
     aportesPrevisionales, aportesPrevisionalesLoading, fetchAportesPrevisionales,
@@ -283,6 +272,10 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
   const [exportandoPlanilla, setExportandoPlanilla] = useState(false);
   const [exportandoComplementarias, setExportandoComplementarias] = useState(false);
   const [reporteComisionesHeOpen, setReporteComisionesHeOpen] = useState(false);
+  const [generarComisionesOpen, setGenerarComisionesOpen] = useState(false);
+  // Lista de comisiones de un ciclo pagado (complementarias de comisiones); la versión fuerza a recargarla.
+  const [comisionesModalOpen, setComisionesModalOpen] = useState(false);
+  const [comisionesVersion, setComisionesVersion] = useState(0);
   const [enviarBoletasCorreoOpen, setEnviarBoletasCorreoOpen] = useState(false);
 
   const [configuracionColaborador, setConfiguracionColaborador] = useState(null);
@@ -1173,11 +1166,21 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
             BBVA Net Cash
           </Button>
         </Tooltip>
-        {ACCIONES_PROXIMAMENTE.map((accion) => (
-          <Tooltip key={accion.key} title="Próximamente">
-            <Button disabled icon={accion.icon}>{accion.label}</Button>
-          </Tooltip>
-        ))}
+        <Tooltip
+          title={!cicloActivo ? 'Selecciona un ciclo remunerativo primero'
+            : cicloActivo.estado === 'calculado' ? 'Comisiones para varios colaboradores: entran a la boleta y se pagan con el sueldo'
+              : cicloActivo.estado === 'pagado' ? 'Comisiones del ciclo pagado: genera, aprueba y descarga su TXT'
+              : cicloActivo.estado === 'cerrado' ? 'Ciclo cerrado: reábrelo, o márcalo como pagado para generar una complementaria'
+                : 'Calcula la planilla primero'}
+        >
+          <Button
+            icon={<DollarCircleOutlined />}
+            disabled={!puedeCalcular || !['calculado', 'pagado'].includes(cicloActivo?.estado)}
+            onClick={() => (cicloActivo?.estado === 'pagado' ? setComisionesModalOpen(true) : setGenerarComisionesOpen(true))}
+          >
+            Comisiones
+          </Button>
+        </Tooltip>
         <Button icon={<BarChartOutlined />} onClick={() => setResumenContableModalOpen(true)}>
           Resumen Contable
         </Button>
@@ -1435,6 +1438,21 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
         afps={afps}
       />
 
+      {generarComisionesOpen && cicloActivo && (
+        <GenerarComisionesModal
+          ciclo={cicloActivo}
+          fetchCandidatos={fetchCandidatosComisiones}
+          generar={generarComisiones}
+          onCerrar={() => setGenerarComisionesOpen(false)}
+          onGenerado={() => {
+            setGenerarComisionesOpen(false);
+            recargar();
+            // Ciclo pagado: se muestra la lista para aprobar el lote y descargar su TXT.
+            if (cicloActivo.estado === 'pagado') { setComisionesVersion((v) => v + 1); setComisionesModalOpen(true); }
+          }}
+        />
+      )}
+
       <SuspensionRenta4taModal
         open={!!suspensionBoleta}
         colaborador={suspensionBoleta?.colaborador}
@@ -1573,6 +1591,18 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
         permisos={{ calcular: puedeCalcular, aprobar: puedeAprobar, pagar: puedePagar, telecredito: puedeExportarTelecredito, bbva: puedeExportarBbvaNetCash }}
         catalogoConceptos={catalogoConceptos}
         crearComisionesComplementaria={crearComisionesComplementaria}
+      />
+      <PlanillasComplementariasModal
+        key={`comisiones-${comisionesVersion}`}
+        soloComisiones
+        open={comisionesModalOpen}
+        onCancel={() => setComisionesModalOpen(false)}
+        onNuevaComision={() => setGenerarComisionesOpen(true)}
+        ciclo={cicloActivo}
+        boletaIds={[]}
+        api={{ exportarExcelBono, importarExcelBono, fetchComplementarias, crearComplementaria, fetchDescansosSemanales, reintegrarDescansosSemanales, fetchDescuentosComplementaria, reintegrarDescuentosComplementaria, fetchFeriadosHistoricos, crearRegularizacionFeriadoHistorico, fetchHorasExtraPendientesComplementaria, crearComplementariaHorasExtra, agregarHorasExtraComplementaria, fetchColaboradoresPorAsistencia, aplicarBonoPorAsistencia, fetchCatalogoConceptos, agregarConceptoComplementaria, eliminarConceptoComplementaria, fetchColaboradoresDisponiblesComplementaria, agregarColaboradoresComplementaria, eliminarComplementaria, aprobarComplementaria, reabrirComplementaria, pagarComplementaria, exportarComplementaria, exportarComplementariasMasivo }}
+        permisos={{ calcular: puedeCalcular, aprobar: puedeAprobar, pagar: puedePagar, telecredito: puedeExportarTelecredito, bbva: puedeExportarBbvaNetCash }}
+        catalogoConceptos={catalogoConceptos}
       />
     </div>
   );

@@ -11,7 +11,11 @@ import HorasExtraComplementariaPanel from './HorasExtraComplementariaPanel';
 const soles = (valor) => `S/ ${Number(valor || 0).toFixed(2)}`;
 const nombreConcepto = (codigo) => codigo === 'DESCUENTO_FALTA_BASICO' ? 'Faltas descontadas de la remuneración básica' : CONCEPTOS_REGISTRABLES.find((c) => c.codigo === codigo)?.nombre ?? codigo;
 
-export default function PlanillasComplementariasModal({ open, onCancel, ciclo, boletaIds, boletasSeleccionadas = [], api, permisos, catalogoConceptos = [], crearComisionesComplementaria }) {
+// Las complementarias de comisiones (PlanillaComplementariaService::crearComisiones)
+// se reconocen por su nombre: se gestionan en «Comisiones», no en la lista general.
+const esComplementariaDeComisiones = (item) => (item.nombre ?? '').startsWith('Comisiones pendientes');
+
+export default function PlanillasComplementariasModal({ open, onCancel, ciclo, boletaIds, boletasSeleccionadas = [], api, permisos, catalogoConceptos = [], crearComisionesComplementaria, soloComisiones = false, onNuevaComision }) {
   const { message } = App.useApp();
   const { cuentas, fetchCuentas } = useCuentasBancariasEmpresa(ciclo?.empresa?.id);
   const [items, setItems] = useState([]);
@@ -80,6 +84,8 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
   const [seleccionReintegros, setSeleccionReintegros] = useState([]);
   const [detalleParaConcepto, setDetalleParaConcepto] = useState(null);
   const [agregandoConcepto, setAgregandoConcepto] = useState(false);
+
+  const itemsVisibles = items.filter((item) => esComplementariaDeComisiones(item) === soloComisiones);
 
   const cargar = async () => {
     if (!ciclo) return;
@@ -186,7 +192,7 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
     await ejecutar(() => api.exportarComplementaria(item.id, banco, parametros), 'Archivo complementario descargado.');
   };
 
-  const reintegrosAprobados = items.filter((item) => item.estado === 'aprobada');
+  const reintegrosAprobados = itemsVisibles.filter((item) => item.estado === 'aprobada');
 
   const elegibleParaBanco = (item, banco) => banco === 'telecredito-bcp' ? item.elegible_telecredito : item.elegible_netcash;
 
@@ -257,7 +263,7 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
   const cuentasBcp = cuentas.filter((c) => c.activo && c.uso === 'haberes' && c.banco?.codigo === 'bcp');
 
   return (
-    <Modal title="Planillas complementarias" open={open} onCancel={onCancel} footer={null} width={1320} destroyOnHidden>
+    <Modal title={soloComisiones ? 'Comisiones' : 'Planillas complementarias'} open={open} onCancel={onCancel} footer={null} width={1320} destroyOnHidden>
       <div className="space-y-4">
         <Descriptions size="small" bordered column={3}>
           <Descriptions.Item label="Empresa">{ciclo?.empresa?.nombre_comercial}</Descriptions.Item>
@@ -266,6 +272,7 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
         </Descriptions>
 
         <div className="flex flex-col gap-4 lg:flex-row">
+        {!soloComisiones && (
         <div className="min-w-0 flex-1 rounded-lg border border-blue-200 bg-blue-50 p-3 lg:max-w-[760px]">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <Select className="w-80" value={tipoRegularizacion} onChange={(v) => { setTipoRegularizacion(v); if (v === 'descanso_semanal') cargarSemanas(); }} options={[
@@ -275,7 +282,6 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
               { value: 'feriado_historico', label: 'Feriado trabajado no pagado' },
               { value: 'horas_extra', label: 'Pagar horas extra pendientes' },
               { value: 'bono_asistencia', label: 'Bono por asistencia' },
-              { value: 'comisiones', label: 'Comisiones pendientes' },
             ]} />
             {tipoRegularizacion === 'feriado_historico' && (
               <DatePicker value={fechaFeriado} onChange={setFechaFeriado} format="DD/MM/YYYY" placeholder="Fecha del feriado"
@@ -406,8 +412,15 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
             </Button>
           </div>}
         </div>
+        )}
 
-        <div className="w-full shrink-0 space-y-3 lg:w-[480px]">
+        <div className={soloComisiones ? 'w-full space-y-3' : 'w-full shrink-0 space-y-3 lg:w-[480px]'}>
+          {soloComisiones && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-gray-600">Comisiones del ciclo pagado: aprueba cada lote para descargar su TXT de Telecrédito o Net Cash.</span>
+              {permisos.calcular && <Button type="primary" icon={<PlusOutlined />} onClick={onNuevaComision}>Generar comisiones</Button>}
+            </div>
+          )}
           <Select value={categoria} onChange={setCategoria} options={[{ value: '5', label: '5ta categoría' }, { value: '4', label: '4ta categoría' }]} />
 
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-2">
@@ -446,7 +459,7 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
           </div>
 
           <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-          {items.map((item) => (
+          {itemsVisibles.map((item) => (
           <div key={item.id} className="rounded-lg border p-3">
             <div className="mb-2 flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-2">
@@ -572,7 +585,7 @@ export default function PlanillasComplementariasModal({ open, onCancel, ciclo, b
             />
           </div>
         ))}
-          {!items.length && !loading && <div className="py-8 text-center text-gray-400">Aún no hay regularizaciones para este ciclo.</div>}
+          {!itemsVisibles.length && !loading && <div className="py-8 text-center text-gray-400">{soloComisiones ? 'Aún no hay comisiones para este ciclo.' : 'Aún no hay regularizaciones para este ciclo.'}</div>}
           </div>
         </div>
         </div>
