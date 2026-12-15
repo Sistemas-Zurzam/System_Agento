@@ -1398,6 +1398,8 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
                 esAdministrador={user?.role === 'administrador'}
                 exportarTxtCtsBbva={exportarTxtCtsBbva}
                 puedeExportarTxtBbva={puedeExportarBbvaNetCash}
+                puedeExportarTxtBcp={puedeExportarTelecredito}
+                empresaId={user?.empresa?.id}
                 resumen={resumenBeneficio}
                 loading={resumenBeneficioLoading}
                 puedeCalcular={puedeCalcular}
