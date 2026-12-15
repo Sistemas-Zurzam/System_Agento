@@ -321,6 +321,13 @@ Route::middleware('jwt')->group(function () {
     Route::patch('/beneficios-sociales/{beneficio}/pagar', [BeneficioSocialController::class, 'marcarPagado'])->middleware('permiso:nominas.pagar');
     Route::post('/beneficios-sociales/detalles/{detalle}/depositos', [BeneficioSocialController::class, 'registrarDeposito'])->middleware('permiso:nominas.pagar');
     Route::post('/beneficios-sociales/detalles/{detalle}/depositos-cts', [BeneficioSocialController::class, 'registrarDepositoCts'])->middleware('permiso:nominas.pagar');
+    // TXT del banco para pagar la gratificación calculada (cuenta de haberes de cada colaborador).
+    Route::post('/beneficios-sociales/{beneficio}/gratificacion/telecredito-bcp/exportar', [BeneficioSocialController::class, 'exportarTxtGratificacionBcp'])->middleware('permiso:nominas.telecredito_exportar');
+    Route::post('/beneficios-sociales/{beneficio}/gratificacion/bbva-netcash/exportar', [BeneficioSocialController::class, 'exportarTxtGratificacionBbva'])->middleware('permiso:nominas.bbva_netcash_exportar');
+    // Horas extra y comisiones pagadas fuera de las planillas de Agento (promedio de la gratificación).
+    Route::get('/beneficios-sociales/variables-fuera-planilla', [BeneficioSocialController::class, 'variablesFueraPlanilla'])->middleware('permiso:nominas.ver');
+    Route::post('/beneficios-sociales/variables-fuera-planilla', [BeneficioSocialController::class, 'registrarVariableFueraPlanilla'])->middleware('permiso:nominas.calcular');
+    Route::delete('/beneficios-sociales/variables-fuera-planilla/{variable}', [BeneficioSocialController::class, 'eliminarVariableFueraPlanilla'])->middleware('permiso:nominas.calcular');
     // CTS histórica: el Excel de RR.HH. del primer semestre sin data previa en Agento.
     Route::post('/beneficios-sociales/cts/excel/previsualizar', [CtsController::class, 'previsualizarExcel'])->middleware('permiso:nominas.calcular');
     Route::post('/beneficios-sociales/cts/excel', [CtsController::class, 'importarExcel'])->middleware('permiso:nominas.calcular');

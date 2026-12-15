@@ -1,4 +1,4 @@
-import { BankOutlined, CalculatorOutlined, CheckCircleOutlined, ClockCircleOutlined, DownloadOutlined, ExclamationCircleOutlined, FileExcelOutlined, FilePdfOutlined, GiftOutlined, MailOutlined, TeamOutlined } from '@ant-design/icons';
+import { BankOutlined, CalculatorOutlined, CheckCircleOutlined, ClockCircleOutlined, DownloadOutlined, ExclamationCircleOutlined, FileExcelOutlined, FilePdfOutlined, GiftOutlined, MailOutlined, PlusCircleOutlined, TeamOutlined } from '@ant-design/icons';
 import { Alert, App, Button, DatePicker, Empty, Form, Input, Modal, Select, Table, Tag, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -6,6 +6,31 @@ import { colorForName, initialsForName } from '../../../utils/avatarColor';
 import CtsExcelHistoricoModal from './CtsExcelHistoricoModal';
 import EnviarBoletasCorreoModal from './EnviarBoletasCorreoModal';
 import TxtCtsBbvaModal from './TxtCtsBbvaModal';
+import TxtGratificacionModal from './TxtGratificacionModal';
+import VariablesFueraPlanillaModal from './VariablesFueraPlanillaModal';
+
+const NOMBRE_VARIABLE = {
+  HORAS_EXTRA: 'prom. horas extra',
+  COMISION: 'prom. comisiones',
+};
+
+/** Gratificación calculada por fechas: (sueldo + promedios de horas extra y comisiones) × meses / 6. */
+function BaseGratificacion({ fila, soles }) {
+  if (!fila.conceptos) return soles(fila.sueldo_basico);
+  const partes = [`sueldo ${soles(fila.conceptos.SUELDO_BASICO ?? fila.sueldo_basico)}`];
+  if (Number(fila.conceptos.ASIGNACION_FAMILIAR) > 0) partes.push(`asig. familiar ${soles(fila.conceptos.ASIGNACION_FAMILIAR)}`);
+  Object.entries(fila.conceptos)
+    .filter(([codigo, v]) => !['SUELDO_BASICO', 'ASIGNACION_FAMILIAR'].includes(codigo) && Number(v) > 0)
+    .forEach(([codigo, v]) => partes.push(`${NOMBRE_VARIABLE[codigo] ?? codigo.toLowerCase().replaceAll('_', ' ')} ${Number(v).toLocaleString('es-PE', { maximumFractionDigits: 2 })}`));
+  return (
+    <Tooltip title={fila.formula ? `Fórmula: ${fila.formula}` : undefined}>
+      <div>
+        <div className="text-gray-800">{soles(fila.base_computable)}</div>
+        <div className="text-xs text-gray-400">{partes.length > 1 ? `(${partes.join(' + ')})` : partes[0]} × {fila.meses}/6</div>
+      </div>
+    </Tooltip>
+  );
+}
 
 const TEXTOS_CORREO_CTS = {
   titulo: 'Enviar boletas de CTS por correo',
@@ -76,7 +101,7 @@ function TarjetaStat({ icono, valor, etiqueta, color }) {
 export default function CtsGratificacionesTab({
   fetchResumenBeneficio, calcularBeneficio, pagarBeneficio, resumen, loading, puedeCalcular, puedePagar,
   registrarDepositosCts, descargarBoletaCts, descargarBoletasCts, previsualizarEnvioCts, enviarBoletasCtsPorCorreo,
-  validarTxtCtsBbva, exportarTxtCtsBbva, puedeExportarTxtBbva, previsualizarCtsExcel, importarCtsExcel, esAdministrador,
+  validarTxtCtsBbva, exportarTxtCtsBbva, puedeExportarTxtBbva, puedeExportarTxtBcp, empresaId, previsualizarCtsExcel, importarCtsExcel, esAdministrador,
 }) {
   const { message, modal } = App.useApp();
   const [periodo, setPeriodo] = useState('gratificacion_julio');
@@ -90,6 +115,8 @@ export default function CtsGratificacionesTab({
   const [envioCtsOpen, setEnvioCtsOpen] = useState(false);
   const [txtBbvaOpen, setTxtBbvaOpen] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
+  const [fueraPlanillaOpen, setFueraPlanillaOpen] = useState(false);
+  const [txtGratificacionOpen, setTxtGratificacionOpen] = useState(false);
   const [descargando, setDescargando] = useState(null);
   const [formDeposito] = Form.useForm();
 
@@ -210,7 +237,9 @@ export default function CtsGratificacionesTab({
       ),
     },
     { title: 'Empresa', dataIndex: 'empresa' },
-    { title: 'Sueldo base', dataIndex: 'sueldo_basico', render: soles },
+    esGratificacion
+      ? { title: 'Base de cálculo', key: 'base', render: (_, fila) => <BaseGratificacion fila={fila} soles={soles} /> }
+      : { title: 'Sueldo base', dataIndex: 'sueldo_basico', render: soles },
     { title: 'Meses', dataIndex: 'meses', align: 'center' },
     { title: esGratificacion ? 'Grat. bruta' : 'CTS bruta', dataIndex: 'bruta', render: soles },
     ...(!esGratificacion ? [{ title: 'Estimado (revisión)', dataIndex: 'importe_estimado_sujeto_revision', render: (v) => v == null ? '-' : <span className="text-orange-600">{soles(v)}</span> }] : []),
@@ -291,6 +320,9 @@ export default function CtsGratificacionesTab({
           {esAdministrador && !esGratificacion && (
             <Button icon={<FileExcelOutlined />} onClick={() => setExcelOpen(true)}>Cargar desde Excel</Button>
           )}
+          {puedeCalcular && esGratificacion && resumen?.estado !== 'pagado' && (
+            <Button icon={<PlusCircleOutlined />} onClick={() => setFueraPlanillaOpen(true)}>Horas extra y comisiones fuera de planilla</Button>
+          )}
           {/* Una CTS cargada desde Excel no se recalcula: se corrige volviendo a cargar el Excel. */}
           {puedeCalcular && resumen?.origen !== 'excel' && (
             <Tooltip title={resumen?.total_colaboradores === 0 ? 'No hay boletas calculadas en este período' : undefined}>
@@ -298,6 +330,10 @@ export default function CtsGratificacionesTab({
                 {resumen?.calculado ? `Recalcular ${esGratificacion ? 'gratificación' : 'CTS'}` : `Calcular ${esGratificacion ? 'gratificación' : 'CTS'}`}
               </Button>
             </Tooltip>
+          )}
+          {/* Gratificación calculada: TXT del banco a la cuenta de haberes (no cambia el estado). */}
+          {esGratificacion && resumen?.calculado && resumen?.id && (puedeExportarTxtBbva || puedeExportarTxtBcp) && (
+            <Button icon={<DownloadOutlined />} onClick={() => setTxtGratificacionOpen(true)}>TXT del banco</Button>
           )}
           {/* CTS no se marca como pagada en bloque: se registra el depósito de cada colaborador. */}
           {puedePagar && esGratificacion && resumen?.calculado && resumen.estado === 'calculado' && (
@@ -388,6 +424,27 @@ export default function CtsGratificacionesTab({
         titulo={periodoActivo?.titulo}
         previsualizarCtsExcel={previsualizarCtsExcel}
         importarCtsExcel={importarCtsExcel}
+      />
+
+      <VariablesFueraPlanillaModal
+        open={fueraPlanillaOpen}
+        onCancel={() => setFueraPlanillaOpen(false)}
+        // Sin calcular, la tabla es una proyección: se recarga para ver el efecto al momento.
+        onCambio={() => { if (!resumen?.calculado) fetchResumenBeneficio(periodo, anio); }}
+        tipo={periodo}
+        anio={anio}
+        titulo={periodoActivo?.titulo}
+        colaboradores={resumen?.colaboradores ?? []}
+        calculada={Boolean(resumen?.calculado)}
+      />
+
+      <TxtGratificacionModal
+        open={txtGratificacionOpen}
+        onCancel={() => setTxtGratificacionOpen(false)}
+        beneficioId={resumen?.id}
+        empresaId={empresaId}
+        puedeBcp={Boolean(puedeExportarTxtBcp)}
+        puedeBbva={Boolean(puedeExportarTxtBbva)}
       />
 
       <TxtCtsBbvaModal
