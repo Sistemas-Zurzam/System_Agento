@@ -18,6 +18,7 @@ use App\Modules\Nominas\Support\PeriodoAsistenciaCiclo;
 use App\Modules\Nominas\Support\ProrateoCese;
 use App\Modules\Nominas\Support\ProrateoIngresoTardio;
 use App\Modules\Nominas\Support\ProrateoRango;
+use App\Modules\Nominas\Support\TramosSueldoMes;
 use App\Modules\Nominas\Support\ValorHoraOrdinaria;
 use App\Modules\Nominas\Application\Quinta\AjusteFinalQuintaCese;
 use App\Modules\Nominas\Models\QuintaAjusteCese;
@@ -84,6 +85,18 @@ class CalcularBoletaColaborador
         $sueldoBasico = (float) ($remuneracion?->salario ?? $salarioBaseOverride);
         $alertas = [];
 
+        // Cambio de sueldo a mitad de mes: el básico se paga por tramos (cada
+        // sueldo por sus días) y no el mes entero con el último sueldo. Faltas,
+        // tardanzas y horas extra se valorizan con ese sueldo ponderado del mes.
+        $tramosSueldo = $salarioBaseOverride === null ? TramosSueldoMes::resolver($colaborador->id, $fechaInicio, $fechaFin) : null;
+        if ($tramosSueldo) {
+            $sueldoBasico = $tramosSueldo['sueldo_ponderado'];
+            $cambios = collect($tramosSueldo['tramos'])->skip(1)
+                ->map(fn ($t) => Carbon::parse($t['desde'])->format('d/m/Y').' (S/ '.number_format($t['salario'], 2, '.', ',').')')->join(', ');
+            $alertas[] = "Cambio de sueldo dentro del mes desde el {$cambios}: el básico se paga por tramos ("
+                .TramosSueldoMes::formula($tramosSueldo).'). Faltas, tardanzas y horas extra se valorizan con ese sueldo ponderado del mes.';
+        }
+
         // V3 P3/T1 — la condición de confianza SIEMPRE se resuelve por
         // fecha dentro de obtenerAsistenciaDelPeriodo() (nunca acá con un
         // solo booleano para todo el período): un cambio de condición a
@@ -119,6 +132,9 @@ class CalcularBoletaColaborador
         // --- Ingresos ---
         $basico = $calculadora->calcularBasico($sueldoBasico, $asistencia['dias_falta'], $asistencia['horas_permiso_sin_goce']);
         $diasPagados = $basico['dias_pagados'];
+        if ($tramosSueldo) {
+            $basico['linea']['formula_texto'] = 'Sueldo por tramos: '.TramosSueldoMes::formula($tramosSueldo).' — '.$basico['linea']['formula_texto'];
+        }
 
         // calcularBasico() no conoce fecha_ingreso (solo recibe dias_falta,
         // que nunca incluye días previos al ingreso porque Asistencia ni
