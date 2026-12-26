@@ -31,6 +31,7 @@ class FeriadosPeru
             "{$anio}-10-08", // Combate de Angamos
             "{$anio}-11-01", // Todos los Santos
             "{$anio}-12-08", // Inmaculada Concepción
+            "{$anio}-12-09", // Batalla de Ayacucho
             "{$anio}-12-25", // Navidad
         ];
     }
