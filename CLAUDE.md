@@ -1493,8 +1493,8 @@ Convenciones
 
 Despliegue
 
-- Nunca push directo a main. Rama dev = staging (automático); main = producción con aprobación manual del Environment "production".
-- Workflows en .github/workflows: ci.yml (tests, no se pueden omitir), deploy-staging.yml, deploy-production.yml. El despliegue hace modo mantenimiento, respaldo verificado de la base, migrate, cachés, cola y smoke test contra /up. Detalle y rollback en docs/runbooks/despliegue.md; staging en docs/runbooks/staging.md; antivirus en docs/runbooks/clamav.md.
+- Nunca push directo a main. Despliega Jenkins (Jenkinsfile): push a dev = staging (dev.agento.com.pe, /var/www/System-Agento-dev); push a main = producción (admin.agento.com.pe, /var/www/System-Agento), sin aprobación manual.
+- GitHub Actions solo prueba: .github/workflows/ci.yml (SQLite y MySQL). Jenkins vuelve a correr la suite sobre SQLite antes de desplegar y ejecuta deploy.sh: modo mantenimiento, respaldo verificado de la base, migrate, cachés, cola, frontend y chequeo de salud contra /api/me (401). Detalle y rollback en docs/runbooks/despliegue.md; staging en docs/runbooks/staging.md; antivirus en docs/runbooks/clamav.md.
 
 Documentación
 

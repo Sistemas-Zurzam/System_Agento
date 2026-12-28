@@ -4,25 +4,26 @@ Entornos: **staging** (rama `dev`) y **producción** (rama `main`). Ver [staging
 
 ## 1. Cómo se despliega
 
-| Entorno | Disparador | Aprobación | Workflow |
+Despliega **Jenkins** (`Jenkinsfile` en la raíz; carpeta de organización `Sistemas-Zurzam`). GitHub Actions ya no despliega: `ci.yml` solo ejecuta las pruebas.
+
+| Entorno | Disparador | Carpeta en el servidor | Chequeo de salud |
 |---|---|---|---|
-| Staging | push a `dev` | automática | `.github/workflows/deploy-staging.yml` |
-| Producción | push a `main` | **manual** (Environment `production` con revisores obligatorios) | `.github/workflows/deploy-production.yml` |
+| Staging (dev.agento.com.pe) | push a `dev` | `/var/www/System-Agento-dev` | `https://dev.agento.com.pe/api/me` → 401 |
+| Producción (admin.agento.com.pe) | push a `main` | `/var/www/System-Agento` | `https://admin.agento.com.pe/api/me` → 401 |
 
-Ambos workflows hacen lo mismo:
+Pasos del pipeline:
 
-1. `ci.yml` ejecuta la suite completa **dos veces**: sobre SQLite y sobre **MySQL** (servicio de GitHub Actions, que además prueba las migraciones: up, down de las nuevas y up otra vez). **No hay forma de omitirla**: si algo falla, el despliegue no empieza. (Se eliminó la variable `SKIP_TESTS`.) La versión de MySQL del CI sale de la variable `MYSQL_VERSION` del repositorio (por defecto `8.0`): **debe ser la de producción** (`SELECT VERSION();` en el servidor).
-2. El job `deploy` espera la aprobación del Environment (solo producción).
-3. Por SSH ejecuta en el servidor `agento-backend/deploy/scripts/deploy.sh`, que:
+1. **Pruebas.** Jenkins corre la suite del backend sobre SQLite (PHP 8.3) y compila el frontend. Si algo falla, no se despliega. En GitHub, `ci.yml` corre además la suite y las migraciones sobre **MySQL** en cada push y PR (up, down de las nuevas y up otra vez); ese resultado no detiene a Jenkins: revísalo antes de integrar en `main`. La versión de MySQL del CI sale de la variable `MYSQL_VERSION` del repositorio (por defecto `8.0`): **debe ser la de producción** (`SELECT VERSION();` en el servidor).
+2. **Despliegue** (solo `main` y `dev`). Por SSH comprueba que el `origin` de la carpeta sea `System_Agento.git` y ejecuta `agento-backend/deploy/scripts/deploy.sh` con `DEPLOY_SHA` = el commit que se probó (no la punta de la rama, por si llegó otro push). El script:
    1. `php artisan down --secret=…` (modo mantenimiento con bypass).
    2. **Respaldo de la base** con `backup-db.sh` (`mysqldump --single-transaction`, comprimido, verificado: no vacío, `gzip -t` y marca `Dump completed`). **Si falla, se aborta sin tocar código ni base** y se levanta el sitio.
-   3. `git reset --hard origin/<rama>`, `composer install --no-dev`.
+   3. `git reset --hard <commit>`, `composer install --no-dev`.
    4. `php artisan migrate --force`.
    5. `optimize:clear` + `config:cache`, `route:cache`, `view:cache`, `event:cache`.
    6. `queue:restart`.
    7. `npm ci` + `npm run build` + recarga de Apache.
    8. `php artisan up`.
-4. **Smoke test:** el job hace `curl` a `HEALTHCHECK_URL` (`/up`) con reintentos; si no responde 200, **el job falla**.
+3. **Chequeo de salud:** `curl` a `/api/me` sin token hasta recibir **401** (la API responde). `/up` no sirve: lo atiende el SPA del panel. Si no llega el 401, el build queda en rojo.
 
 ### Qué pasa si algo falla
 
@@ -31,25 +32,19 @@ Ambos workflows hacen lo mismo:
 | Mantenimiento / respaldo | No se modificó nada. Se levanta el sitio. |
 | Cambio de código / composer | Se restaura el código anterior y se levanta el sitio. La base no se migró. |
 | `migrate` o posterior | **El sitio queda en mantenimiento** (el esquema puede no coincidir con el código anterior). Decide una persona: ver §3 y §4. |
-| Smoke test | El sitio ya está arriba pero el job queda en rojo. Revisar logs; si es grave, rollback (§4). |
+| Chequeo de salud | El sitio ya está arriba pero el build queda en rojo. Revisar logs; si es grave, rollback (§4). |
 
-### Aprobación manual de producción (una vez, lo hace un administrador del repositorio)
-GitHub → *Settings → Environments → New environment* `production` → **Required reviewers** (al menos una persona distinta de quien despliega) y, opcional, *Deployment branches: only `main`*.
+### Credenciales de Jenkins
+*Manage Jenkins → Credentials → System → Global credentials*. Las comparte el `Jenkinsfile` de Plataforma-Agento (mismo servidor).
 
-### Secretos y variables (por Environment: `staging` y `production`)
-
-| Nombre | Tipo | Descripción |
+| ID | Tipo | Valor |
 |---|---|---|
-| `SSH_HOST`, `SSH_USERNAME`, `SSH_PRIVATE_KEY`, `SSH_PORT` | secret | Acceso SSH del usuario de despliegue |
-| `MAINTENANCE_SECRET` | secret (opcional) | Ruta de bypass del modo mantenimiento (si falta, se genera uno aleatorio por despliegue) |
-| `STAGING_DEPLOY_ENABLED` | variable de **repositorio** | `true` para que el push a `dev` **despliegue**. Sin ella solo corren las pruebas |
-| `PRODUCTION_DEPLOY_ENABLED` | variable de **repositorio** | `true` para permitir despliegues de `main` (además de la aprobación manual). Sin ella solo corren las pruebas |
-| `HEALTHCHECK_URL` | variable | p. ej. `https://agento.com.pe/up`. **Obligatoria**: sin ella el smoke test falla |
-| `APP_DIR` | variable (opcional) | default `/var/www/System-Agento` |
-| `BACKUP_DIR` | variable (opcional) | default `/var/backups/agento` |
-| `BACKUP_RETENTION_DAYS` | variable (opcional) | default `14` |
+| `agento-prod-ssh` | SSH Username with private key | Usuario de despliegue y su llave privada |
+| `agento-prod-host` | Secret text | IP o nombre del servidor |
+| `agento-prod-port` | Secret text | Puerto SSH (normalmente `22`) |
+| `agento-prod-known-hosts` | Secret text | Línea verificada de `ssh-keyscan` del servidor |
 
-> Al crear el Environment `production`, mueve ahí los secretos SSH actuales (hoy son secretos del repositorio) para que solo el job aprobado pueda usarlos.
+`deploy.sh` admite además `MAINTENANCE_SECRET`, `BACKUP_DIR` (default `/var/backups/agento`) y `BACKUP_RETENTION_DAYS` (default `14`); hoy Jenkins usa los valores por defecto (secreto de mantenimiento aleatorio por despliegue).
 
 ### Requisitos en el servidor
 - Usuario de despliegue con `git`, `php`, `composer`, `node`/`npm`, `mysqldump`, `gzip`, `openssl` y `sudo systemctl reload apache2` sin contraseña.
@@ -85,7 +80,7 @@ Hazlo solo con el sitio en mantenimiento. **Destruye los cambios hechos en la ba
 8. `php artisan up`; comprobar `curl -fsS https://<dominio>/up` y un flujo real (login, listado).
 
 ## 4. Rollback del código
-El workflow imprime `Código actual <sha> → nuevo <sha>`. Con ese `sha` previo:
+El log de Jenkins muestra `Código actual <sha> → nuevo <sha>`. Con ese `sha` previo:
 
 ```bash
 cd /var/www/System-Agento

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Despliegue en el servidor (staging o producción). Lo invoca el workflow por SSH.
+# Despliegue en el servidor (staging o producción). Lo invoca Jenkins por SSH (Jenkinsfile).
 #
 # Orden: modo mantenimiento → respaldo de BD → código → composer → migrate →
 # cachés → cola → frontend → salir de mantenimiento.
@@ -15,7 +15,9 @@
 #
 # Variables obligatorias: APP_DIR, DEPLOY_BRANCH
 # Opcionales: ENTORNO (staging|production, default production), MAINTENANCE_SECRET,
-#             BACKUP_DIR, BACKUP_RETENTION_DAYS, SKIP_FRONTEND (=1 para omitirlo)
+#             BACKUP_DIR, BACKUP_RETENTION_DAYS, SKIP_FRONTEND (=1 para omitirlo),
+#             DEPLOY_SHA (commit exacto a desplegar; debe estar en origin/DEPLOY_BRANCH.
+#             Sin él se despliega la punta de la rama)
 #
 # Todo el cuerpo está dentro de main() para que bash lea el archivo completo antes
 # de ejecutarlo: el script puede reemplazarse durante `git reset` sin romperse.
@@ -38,12 +40,18 @@ main() {
     git fetch --prune origin "$DEPLOY_BRANCH"
     previo="$(git rev-parse HEAD)"
     nuevo="$(git rev-parse "origin/${DEPLOY_BRANCH}")"
+    if [[ -n "${DEPLOY_SHA:-}" ]]; then
+        # Jenkins despliega el commit que probó, aunque haya llegado otro push después.
+        nuevo="$(git rev-parse --verify "${DEPLOY_SHA}^{commit}")"
+        git merge-base --is-ancestor "$nuevo" "origin/${DEPLOY_BRANCH}" \
+            || { echo "El commit ${nuevo} no está en origin/${DEPLOY_BRANCH}" >&2; exit 1; }
+    fi
     log "Código actual ${previo:0:9} → nuevo ${nuevo:0:9}"
 
     # El script de respaldo se toma de la versión que se va a desplegar (sirve también
     # en el primer despliegue, cuando el servidor aún no lo tiene).
     backup_tmp="$(mktemp)"
-    git show "origin/${DEPLOY_BRANCH}:agento-backend/deploy/scripts/backup-db.sh" > "$backup_tmp"
+    git show "${nuevo}:agento-backend/deploy/scripts/backup-db.sh" > "$backup_tmp"
 
     al_fallar() {
         local codigo=$?
@@ -80,7 +88,7 @@ main() {
     rm -f "$backup_tmp"
 
     fase="codigo"
-    git reset --hard "origin/${DEPLOY_BRANCH}"
+    git reset --hard "$nuevo"
 
     fase="composer"
     cd "$backend"

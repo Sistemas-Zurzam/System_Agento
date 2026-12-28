@@ -1,12 +1,12 @@
 # Runbook: preparar el entorno de staging
 
-Esto **no se puede crear desde el código**: lo prepara el administrador del servidor. Mientras no exista, `deploy-staging.yml` fallará al llegar al paso SSH (los tests sí correrán).
+Esto **no se puede crear desde el código**: lo prepara el administrador del servidor. Hoy staging es **dev.agento.com.pe**, en `/var/www/System-Agento-dev` del mismo servidor que producción, y lo despliega Jenkins con cada push a `dev` (ver [despliegue.md](despliegue.md)).
 
 ## 1. Servidor o vhost
 - Un servidor distinto de producción, o un vhost separado en el mismo servidor (preferible lo primero: aísla carga y datos).
 - Mismo stack que producción: PHP 8.3, Composer, Node, MySQL, Apache (ver `agento-frontend/apache.conf` como base) y Supervisor para el worker de cola (`agento-backend/deploy/supervisor/agento-worker.conf`, con otro nombre de programa).
 - Dominio propio, p. ej. `staging.agento.com.pe`, con HTTPS (certbot).
-- Clonar el repositorio en el directorio de despliegue (por defecto `/var/www/Plataforma-Agento`, o definir la variable `APP_DIR`) y hacer `git checkout dev`.
+- Clonar el repositorio en `/var/www/System-Agento-dev` (la carpeta que usa el `Jenkinsfile`) y hacer `git checkout dev`. El `origin` debe ser `System_Agento.git`: Jenkins no despliega si apunta a otro repositorio.
 - Usuario de despliegue con permisos descritos en [despliegue.md](despliegue.md#requisitos-en-el-servidor).
 
 ## 2. Base de datos separada
@@ -30,18 +30,15 @@ Copiar `agento-backend/.env.example` y definir como mínimo:
 
 El frontend compila con `VITE_API_URL` (ver `agento-frontend/.env.example`).
 
-## 4. GitHub
-1. *Settings → Environments → New environment* `staging` (sin revisores: es automático).
-2. Secretos del Environment `staging`: `SSH_HOST`, `SSH_USERNAME`, `SSH_PRIVATE_KEY`, `SSH_PORT`, y opcional `MAINTENANCE_SECRET`.
-3. Variable de **repositorio** (no del Environment: el `if` del job no lee las del Environment) **`STAGING_DEPLOY_ENABLED=true`** (interruptor: sin ella el push a `dev` no despliega; actívala solo cuando el servidor esté preparado), `HEALTHCHECK_URL` (p. ej. `https://staging.<dominio>/up`, **obligatoria**), y opcionales `APP_DIR`, `BACKUP_DIR`, `BACKUP_RETENTION_DAYS`.
-4. Usar una llave SSH **distinta** a la de producción.
-5. (Recomendado) proteger las ramas `main` y `dev`: PR obligatorio y check `laravel-tests` requerido.
+## 4. Jenkins
+1. El `Jenkinsfile` despliega `dev` en `/var/www/System-Agento-dev` con las mismas credenciales que producción (`agento-prod-*`, ver [despliegue.md](despliegue.md#credenciales-de-jenkins)).
+2. (Recomendado) proteger las ramas `main` y `dev` en GitHub: PR obligatorio y checks `laravel-tests` y `laravel-tests-mysql` requeridos.
 
 ## 5. Flujo de trabajo propuesto
-`feature/*` → PR a `dev` (corre `ci.yml`) → merge → despliegue automático a staging → validar → PR de `dev` a `main` → merge → aprobación manual → producción.
+`feature/*` → PR a `dev` (corre `ci.yml`) → merge → Jenkins despliega staging → validar → PR de `dev` a `main` → merge → Jenkins despliega producción.
 
 ## 6. Comprobación inicial
 1. Merge a `dev` de un cambio trivial.
-2. En *Actions*, el workflow *Deploy staging* debe terminar en verde, incluido el smoke test.
-3. `curl -fsS https://staging.<dominio>/up` responde 200.
+2. En Jenkins, el build de la rama `dev` debe terminar en verde, incluido el chequeo de salud.
+3. `curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' https://dev.agento.com.pe/api/me` responde 401.
 4. En el servidor: `ls -l /var/backups/agento/` muestra un respaldo `staging-<db>-…sql.gz`.

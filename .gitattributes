@@ -1,2 +1,4 @@
 # Los scripts de despliegue se ejecutan en Linux: siempre LF.
 *.sh text eol=lf
+# Jenkins lo ejecuta en Linux: el heredoc REMOTE no funciona con CRLF.
+Jenkinsfile text eol=lf
