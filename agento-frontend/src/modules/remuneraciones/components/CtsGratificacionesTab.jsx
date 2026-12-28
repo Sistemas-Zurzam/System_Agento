@@ -140,6 +140,7 @@ const NOMBRE_CONCEPTO = {
   HE_100: 'prom. HE 100%',
   HORAS_EXTRA: 'prom. horas extra',
   COMISION: 'prom. comisiones',
+  BONIFICACION_NOCTURNA: 'prom. bonif. nocturna',
 };
 
 function TarjetaStat({ icono, valor, etiqueta, color }) {

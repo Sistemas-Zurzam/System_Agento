@@ -136,7 +136,9 @@ class PagoHonorariosPorDiasPresentesTest extends TestCase
         $this->assertSame(1300.0, $lineaFeriado['base_utilizada']);
     }
 
-    public function test_bonificacion_manual_se_suma_al_servicio_de_un_locador(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['BONIFICACION'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['BONIFICACION_NOCTURNA'])]
+    public function test_bonificacion_manual_se_suma_al_servicio_de_un_locador(string $codigo): void
     {
         $this->seed(DatabaseSeeder::class);
         $colaborador = $this->crearColaborador(atributos: [
@@ -165,7 +167,7 @@ class PagoHonorariosPorDiasPresentesTest extends TestCase
             $ciclo,
             $colaborador,
             [
-                'concepto_id' => ConceptoRemuneracion::where('codigo', 'BONIFICACION')->value('id'),
+                'concepto_id' => ConceptoRemuneracion::where('codigo', $codigo)->value('id'),
                 'monto' => 500,
                 'motivo' => 'Bono por cumplimiento',
             ],
@@ -178,7 +180,7 @@ class PagoHonorariosPorDiasPresentesTest extends TestCase
 
         $this->assertSame(2300.0, $resultado['total_ingresos']);
         $this->assertSame(2300.0, $resultado['neto_a_pagar']);
-        $this->assertSame(500.0, collect($resultado['ingresos'])->firstWhere('codigo', 'BONIFICACION')['monto']);
+        $this->assertSame(500.0, collect($resultado['ingresos'])->firstWhere('codigo', $codigo)['monto']);
     }
 
     public function test_locador_con_honorario_vigente_despues_del_corte_y_dentro_del_mes_pagado_no_se_omite(): void

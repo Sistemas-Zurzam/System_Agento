@@ -116,6 +116,20 @@ class GratificacionCalculoTest extends TestCase
         $this->assertSame(670.35, $f['neta']);
     }
 
+    public function test_la_bonificacion_nocturna_se_promedia_si_se_percibio_tres_meses_y_no_deja_observada_la_fila(): void
+    {
+        $this->colaborador('Nora', '2026-01-01', 1200, ['BONIFICACION_NOCTURNA' => ['08' => 120, '09' => 120, '10' => 120]]);
+        $this->colaborador('Noel', '2026-01-01', 1200, ['BONIFICACION_NOCTURNA' => ['10' => 120, '11' => 120]]);
+
+        $f = $this->filas();
+
+        $this->assertSame('calculado', $f['Nora']['estado'], implode(' | ', $f['Nora']['alertas']));
+        $this->assertSame(60.0, $f['Nora']['variables']['BONIFICACION_NOCTURNA']['incluido']); // 360 / 6
+        $this->assertSame(630.0, $f['Nora']['bruta']); // (1,200 + 60) × 50%
+        $this->assertSame(0.0, $f['Noel']['variables']['BONIFICACION_NOCTURNA']['incluido']);
+        $this->assertSame(600.0, $f['Noel']['bruta']);
+    }
+
     public function test_el_mes_de_ingreso_solo_cuenta_si_empezo_el_dia_uno(): void
     {
         $this->colaborador('Andrea', '2026-07-07', 1300);
