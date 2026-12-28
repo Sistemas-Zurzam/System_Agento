@@ -8,7 +8,7 @@ export function useColaboradores() {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
   const solicitudActualRef = useRef(0);
 
-  const fetchColaboradores = useCallback(async (page = 1, perPage = 10, busqueda = '', todasEmpresas = false) => {
+  const fetchColaboradores = useCallback(async (page = 1, perPage = 10, busqueda = '', todasEmpresas = false, filtros = {}) => {
     const idSolicitud = ++solicitudActualRef.current;
     setLoading(true);
     try {
@@ -18,6 +18,8 @@ export function useColaboradores() {
           per_page: perPage,
           busqueda: busqueda || undefined,
           todas_empresas: todasEmpresas || undefined,
+          area_id: filtros.areaId || undefined,
+          estado: filtros.estado || undefined,
         },
       });
       // Si mientras esta solicitud viajaba se disparó otra más nueva (ej. el

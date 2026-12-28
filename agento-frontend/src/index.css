@@ -5,6 +5,18 @@
   --color-agento-blue-bright: #1c6fe0;
   --color-agento-blue-dark: #001a3d;
   --color-agento-blue-light: #e6eefb;
+  /* Rediseño 2026 (Figma «Agento · Rediseño 2026»): menú lateral y login */
+  --color-agento-nav: #001b38;
+  --color-agento-nav-text: #c2daff;
+  --color-agento-nav-section: #6fa0e0;
+  --color-agento-danger-bg: #fdecec;
+  --color-agento-brand-soft: #e0edff;
+  --color-agento-brand-subtle: #f0f6ff;
+  --color-agento-brand-muted: #4080c8;
+  --color-agento-chart-bar: #9fc1f5;
+  --color-agento-success-bg: #e7f6ec;
+  --color-agento-info-bg: #e6f3fa;
+  --font-manrope: 'Manrope', system-ui, 'Segoe UI', Roboto, sans-serif;
 }
 
 :root {

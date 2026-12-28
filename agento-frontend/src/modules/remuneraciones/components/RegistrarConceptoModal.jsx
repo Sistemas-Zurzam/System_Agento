@@ -1,9 +1,11 @@
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons';
-import { Button, Form, Input, InputNumber, Modal, Select, Table, Tag, Tooltip } from 'antd';
+import { Button, DatePicker, Form, Input, InputNumber, Modal, Segmented, Select, Table, Tag, Tooltip } from 'antd';
+import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useConceptoDefinicionesPlame } from '../../configuracion/hooks/useConceptoDefinicionesPlame';
 
 const CONCEPTOS_REGISTRABLES = [
+  { codigo: 'HORAS_EXTRA_FERIADOS', nombre: 'Horas Extra / Feriados', tipo: 'ingreso' },
   { codigo: 'COMISION', nombre: 'Comisión por ventas', tipo: 'ingreso' },
   { codigo: 'BONIFICACION', nombre: 'Bonificación', tipo: 'ingreso' },
   { codigo: 'BONO_NO_REMUNERATIVO', nombre: 'Bono / liberalidad no remunerativa', tipo: 'ingreso' },
@@ -25,6 +27,17 @@ const INGRESOS_SOLO_HONORARIOS = ['HORAS_EXTRA_CLASES', 'CLASES_EXTRA'];
 // Demasiado genéricos para PLAME (Tabla 22) por sí solos — exigen elegir
 // una clasificación concreta ya definida en Catálogos SUNAT.
 const CONCEPTOS_CON_DEFINICION = ['BONIFICACION', 'BONO_NO_REMUNERATIVO'];
+const CONCEPTO_HORAS_EXTRA_FERIADOS = 'HORAS_EXTRA_FERIADOS';
+
+// Reintegro de un mes anterior: se paga en este ciclo con el mismo concepto
+// (y código PLAME) que tuvo en su mes de origen. Solo planilla.
+const CONCEPTOS_REINTEGRABLES = ['SUELDO_BASICO', 'ASIGNACION_FAMILIAR', 'HE_25', 'HE_35', 'HE_100', 'COMISION', 'BONIFICACION'];
+
+const MESES = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'set.', 'oct.', 'nov.', 'dic.'];
+const etiquetaMes = (periodo) => {
+  const [anio, mes] = String(periodo).split('-').map(Number);
+  return `${MESES[mes - 1] ?? ''} ${anio}`;
+};
 
 /**
  * Registra un concepto manual (comisión/bono/adelanto/descuento) para UN
@@ -38,6 +51,7 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
   const [form] = Form.useForm();
   const [tipoSeleccionado, setTipoSeleccionado] = useState(null);
   const [editandoId, setEditandoId] = useState(null);
+  const [modo, setModo] = useState('mes');
   const { definiciones, loading: definicionesLoading, fetchDefiniciones } = useConceptoDefinicionesPlame();
 
   useEffect(() => {
@@ -45,6 +59,7 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
       form.resetFields();
       setTipoSeleccionado(null);
       setEditandoId(null);
+      setModo('mes');
     }
   }, [open, form]);
 
@@ -60,7 +75,9 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
   const handleEditar = (item) => {
     setEditandoId(item.id);
     setTipoSeleccionado(item.tipo);
+    setModo(item.periodo_origen ? 'reintegro' : 'mes');
     form.setFieldsValue({
+      periodo_origen: item.periodo_origen ? dayjs(`${item.periodo_origen}-01`) : undefined,
       codigo: item.codigo,
       concepto_definicion_id: item.concepto_definicion_id ?? undefined,
       monto: Number(item.monto),
@@ -86,6 +103,7 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
       concepto_definicion_id: values.concepto_definicion_id,
       monto: values.monto,
       motivo: values.motivo,
+      periodo_origen: modo === 'reintegro' && values.periodo_origen ? values.periodo_origen.format('YYYY-MM') : null,
     };
     if (editandoId) {
       await onUpdate(colaborador.id, editandoId, payload);
@@ -97,12 +115,18 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
     setTipoSeleccionado(null);
   };
 
-  const opcionesDisponibles = CONCEPTOS_REGISTRABLES
+  const opcionesReintegro = CONCEPTOS_REINTEGRABLES
+    .map((codigo) => catalogo.find((k) => k.codigo === codigo))
+    .filter(Boolean)
+    .map((k) => ({ codigo: k.codigo, nombre: k.nombre, tipo: 'ingreso' }));
+  const opcionesDisponibles = modo === 'reintegro' ? opcionesReintegro : CONCEPTOS_REGISTRABLES
     .filter((c) => catalogo.some((k) => k.codigo === c.codigo))
+    .filter((c) => !esHonorarios || c.codigo !== CONCEPTO_HORAS_EXTRA_FERIADOS)
     .filter((c) => pagoPorClases || !CONCEPTOS_PAGO_POR_CLASES.includes(c.codigo))
     .filter((c) => esHonorarios || !INGRESOS_SOLO_HONORARIOS.includes(c.codigo));
   const codigoSeleccionado = Form.useWatch('codigo', form);
   const esOtroConceptoPlame = codigoSeleccionado === 'BONO_NO_REMUNERATIVO';
+  const esHorasExtraFeriados = codigoSeleccionado === CONCEPTO_HORAS_EXTRA_FERIADOS;
 
   return (
     <Modal
@@ -117,7 +141,26 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
       destroyOnHidden
     >
       <Form form={form} layout="vertical" className="mb-4">
-        <Form.Item name="codigo" label="Concepto" rules={[{ required: true, message: 'Selecciona un concepto' }]}>
+        {!esHonorarios && (
+          <Form.Item label="Qué vas a registrar">
+            <Segmented
+              value={modo}
+              onChange={(v) => { setModo(v); form.setFieldsValue({ codigo: undefined, concepto_definicion_id: undefined, periodo_origen: undefined }); setTipoSeleccionado(null); }}
+              options={[{ label: 'Concepto de este mes', value: 'mes' }, { label: 'Reintegro de un mes anterior', value: 'reintegro' }]}
+            />
+          </Form.Item>
+        )}
+        {modo === 'reintegro' && (
+          <Form.Item
+            name="periodo_origen"
+            label="Mes en que se debió pagar"
+            rules={[{ required: true, message: 'Elige el mes de origen' }]}
+            extra="Se paga en esta planilla con el mismo concepto y código PLAME del mes de origen. La 5ta se retiene ahora; EsSalud y AFP/ONP corresponden a ese mes."
+          >
+            <DatePicker picker="month" format="MMMM YYYY" className="w-full" disabledDate={(d) => d && d.isAfter(dayjs().subtract(1, 'month').endOf('month'))} />
+          </Form.Item>
+        )}
+        <Form.Item name="codigo" label={modo === 'reintegro' ? 'Concepto a reintegrar' : 'Concepto'} rules={[{ required: true, message: 'Selecciona un concepto' }]}>
           <Select
             placeholder="Selecciona un concepto"
             options={opcionesDisponibles.map((c) => ({
@@ -153,9 +196,12 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
             />
           </Form.Item>
         )}
-        <Form.Item name="monto" label="Monto (S/)" rules={[{ required: true, message: 'Ingresa un monto' }]}>
+        <Form.Item name="monto" label={esHorasExtraFeriados ? 'Monto bruto (S/)' : 'Monto (S/)'} rules={[{ required: true, message: 'Ingresa un monto' }]}>
           <InputNumber className="w-full" min={0.01} step={0.01} precision={2} />
         </Form.Item>
+        {esHorasExtraFeriados && (
+          <p className="text-xs text-gray-500">Ingresa el monto bruto total, sin seleccionar porcentajes. Se sumará a los ingresos al recalcular la boleta. Si ya hay horas extra calculadas desde asistencia, comprueba que no se duplique el pago.</p>
+        )}
         <Form.Item name="motivo" label="Motivo / referencia">
           <Input.TextArea rows={2} maxLength={255} placeholder="Ej. Comisión ventas julio, adelanto solicitado el 05/08..." />
         </Form.Item>
@@ -181,7 +227,13 @@ export default function RegistrarConceptoModal({ open, onCancel, onSubmit, onUpd
         pagination={false}
         locale={{ emptyText: 'Sin conceptos registrados todavía' }}
         columns={[
-          { title: 'Concepto', dataIndex: 'nombre' },
+          {
+            title: 'Concepto',
+            dataIndex: 'nombre',
+            render: (nombre, item) => (
+              <span>{nombre}{item.periodo_origen && <Tag color="purple" className="ml-1">Reintegro {etiquetaMes(item.periodo_origen)}</Tag>}</span>
+            ),
+          },
           { title: 'Clasificación', dataIndex: 'concepto_definicion_nombre', render: (v) => v ?? <span className="text-gray-300">—</span> },
           {
             title: 'Tipo',
