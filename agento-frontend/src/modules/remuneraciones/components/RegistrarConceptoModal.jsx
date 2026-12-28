@@ -6,6 +6,7 @@ import { useConceptoDefinicionesPlame } from '../../configuracion/hooks/useConce
 const CONCEPTOS_REGISTRABLES = [
   { codigo: 'COMISION', nombre: 'Comisión por ventas', tipo: 'ingreso' },
   { codigo: 'BONIFICACION', nombre: 'Bonificación', tipo: 'ingreso' },
+  { codigo: 'BONIFICACION_NOCTURNA', nombre: 'Bonificación por trabajo nocturno', tipo: 'ingreso' },
   { codigo: 'BONO_NO_REMUNERATIVO', nombre: 'Bono / liberalidad no remunerativa', tipo: 'ingreso' },
   { codigo: 'ADELANTO_SUELDO', nombre: 'Adelanto de sueldo', tipo: 'egreso' },
   { codigo: 'DESCUENTO_ERROR_OPERATIVO', nombre: 'Descuento por error operativo', tipo: 'egreso' },

@@ -34,6 +34,8 @@ class ConceptoRemuneracionSeeder extends Seeder
             ],
             ['codigo' => 'ASIGNACION_FAMILIAR', 'nombre' => 'Asignación familiar', 'tipo' => 'ingreso', 'codigo_plame' => '0201', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
             ['codigo' => 'COMISION', 'nombre' => 'Comisión por ventas', 'tipo' => 'ingreso', 'codigo_plame' => '0103', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
+            // Sobretasa por turno nocturno con monto manual (migración 2026_12_28_000001). Código PLAME único, sin clasificación adicional.
+            ['codigo' => 'BONIFICACION_NOCTURNA', 'nombre' => 'Bonificación por trabajo nocturno', 'tipo' => 'ingreso', 'codigo_plame' => '0303', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
             // Bonificación remunerativa real — distinta de BONO_NO_REMUNERATIVO;
             // nunca se asume "no remunerativa" por defecto (Sección 48).
             // Tabla 22 tiene ~14 códigos de bonificación específicos (301 a

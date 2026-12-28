@@ -12,6 +12,7 @@ import VariablesFueraPlanillaModal from './VariablesFueraPlanillaModal';
 const NOMBRE_VARIABLE = {
   HORAS_EXTRA: 'prom. horas extra',
   COMISION: 'prom. comisiones',
+  BONIFICACION_NOCTURNA: 'prom. bonif. nocturna',
 };
 
 /** Gratificación calculada por fechas: (sueldo + promedios de horas extra y comisiones) × meses / 6. */

@@ -454,7 +454,7 @@ class CicloRemunerativoService
         $concepto = ConceptoRemuneracion::where('id', $datos['concepto_id'])->where('activo', true)->firstOrFail();
 
         $esHonorarios = $colaborador->tipo_contrato === 'locacion_servicios' || $colaborador->regimen_laboral === 'Locacion de Servicios';
-        $ingresosHonorariosPermitidos = ['COMISION', 'BONIFICACION', 'BONO_NO_REMUNERATIVO'];
+        $ingresosHonorariosPermitidos = ['COMISION', 'BONIFICACION', 'BONIFICACION_NOCTURNA', 'BONO_NO_REMUNERATIVO'];
         // Empresas con «Pago por clases» (Firme Studio): además, horas extra y clases extra de las instructoras.
         if ($empresa->pago_por_clases_habilitado) {
             array_push($ingresosHonorariosPermitidos, 'HORAS_EXTRA_CLASES', 'CLASES_EXTRA');
