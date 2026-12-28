@@ -193,7 +193,8 @@ export default function BoletaDocumento({ detalle }) {
         </div>
         <div className="text-center">
           <p className="text-lg leading-tight font-bold text-gray-900">Boleta de Pago</p>
-          {periodoLabel && <p className="text-xs font-semibold tracking-wide text-gray-500 uppercase">Planilla {periodoLabel}</p>}
+          {/* El nombre del ciclo suele empezar con "Planilla" (ej. "Planilla Diciembre 2026"): no repetirlo. */}
+          {periodoLabel && <p className="text-xs font-semibold tracking-wide text-gray-500 uppercase">{/^planilla\b/i.test(periodoLabel) ? periodoLabel : `Planilla ${periodoLabel}`}</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <div className="rounded-lg bg-agento-blue px-3 py-1.5 text-right text-white print:py-0.5">

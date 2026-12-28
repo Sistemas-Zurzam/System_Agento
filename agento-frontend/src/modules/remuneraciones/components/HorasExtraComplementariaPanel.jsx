@@ -90,7 +90,7 @@ export default function HorasExtraComplementariaPanel({ ciclo, boletaIds, items,
         <div className="grid grid-cols-3 gap-2">
           <Form.Item name="fecha" label="Fecha" rules={[{ required: true }]}><DatePicker className="w-full" format="DD/MM/YYYY" minDate={dayjs(ciclo?.fecha_inicio)} maxDate={dayjs(ciclo?.fecha_fin)} /></Form.Item>
           <Form.Item name="minutos" label="Minutos" rules={[{ required: true }]}><InputNumber className="w-full" min={1} max={1440} /></Form.Item>
-          <Form.Item name="tasa" label="Tasa" rules={[{ required: true }]}><Select options={[{ value: '25', label: '25%' }, { value: '35', label: '35%' }, { value: '100', label: '100%' }]} /></Form.Item>
+          <Form.Item name="tasa" label="Tasa" rules={[{ required: true }]}><Select options={[{ value: '25', label: '25%' }, { value: '35', label: '35%' }, { value: '100', label: '100% (feriado o descanso trabajado)' }]} /></Form.Item>
         </div>
         <Form.Item name="motivo" label="Motivo / sustento" rules={[{ required: true, min: 5 }]}><Input.TextArea maxLength={255} rows={2} placeholder="Ej. Trabajo autorizado sin marcación biométrica" /></Form.Item>
         <Button type="primary" loading={saving} disabled={!borradorId} onClick={registrarManual}>Calcular y agregar</Button>

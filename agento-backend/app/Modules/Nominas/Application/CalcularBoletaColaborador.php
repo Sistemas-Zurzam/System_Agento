@@ -9,6 +9,8 @@ use App\Modules\Asistencia\Models\AsistenciaResultadoDiario;
 use App\Modules\Asistencia\Services\AsistenciaOperacionService;
 use App\Modules\Asistencia\Support\FechaOperativa;
 use App\Modules\Nominas\Domain\RegimenCalculatorFactory;
+use App\Modules\Nominas\Application\Liquidacion\BasesVariablesLiquidacion;
+use App\Modules\Nominas\Models\BeneficioSocialDetalle;
 use App\Modules\Nominas\Models\BoletaConcepto;
 use App\Modules\Nominas\Models\ColaboradorConceptoPeriodo;
 use App\Modules\Nominas\Models\ConceptoRemuneracion;
@@ -29,6 +31,8 @@ use App\Modules\Personas\Models\ColaboradorRemuneracion;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use RuntimeException;
+use App\Modules\Nominas\Domain\RetencionJudicialCalculator;
+use App\Modules\Nominas\Models\RetencionJudicial;
 
 /**
  * Orquesta el cálculo de UNA boleta para un colaborador dentro de un ciclo,
@@ -43,6 +47,7 @@ class CalcularBoletaColaborador
         private readonly AsistenciaOperacionService $asistenciaOperacion,
         private readonly FechaOperativa $fechaOperativa,
         private readonly AjusteFinalQuintaCese $quintaCese,
+        private readonly BasesVariablesLiquidacion $bases,
     ) {}
 
     /**
@@ -95,6 +100,13 @@ class CalcularBoletaColaborador
                 ->map(fn ($t) => Carbon::parse($t['desde'])->format('d/m/Y').' (S/ '.number_format($t['salario'], 2, '.', ',').')')->join(', ');
             $alertas[] = "Cambio de sueldo dentro del mes desde el {$cambios}: el básico se paga por tramos ("
                 .TramosSueldoMes::formula($tramosSueldo).'). Faltas, tardanzas y horas extra se valorizan con ese sueldo ponderado del mes.';
+        }
+
+        if ($aviso = self::avisoSueldoBajoRmv($colaborador, $sueldoBasico, (float) ($parametros['rmv'] ?? 0))) {
+            $alertas[] = $aviso;
+        }
+        if ($colaborador->afp_id !== null && ! $colaborador->esHonorarios() && blank($colaborador->cuspp)) {
+            $alertas[] = 'Afiliado a AFP sin CUSPP: el aporte se calcula, pero no podrá declararse en AFPnet ni en el PLAME hasta completar el código en su ficha.';
         }
 
         // V3 P3/T1 — la condición de confianza SIEMPRE se resuelve por
@@ -220,6 +232,10 @@ class CalcularBoletaColaborador
         // manual es un ingreso. Un adelanto de sueldo (tipo=egreso) debe
         // descontar, no sumar (Sección 47).
         $conceptosManuales = $this->conceptosDelPeriodo($colaborador, $cicloId);
+        $reintegros = collect($conceptosManuales)->pluck('linea.periodo_origen')->filter()->unique();
+        if ($reintegros->isNotEmpty()) {
+            $alertas[] = 'Incluye reintegros de '.$reintegros->map(fn ($p) => self::nombreMes($p))->join(', ').': la 5ta se retiene este mes (renta percibida); EsSalud y AFP/ONP corresponden al mes de origen, rectifica su PLAME si el monto lo amerita.';
+        }
         foreach ($conceptosManuales as $manual) {
             if ($manual['tipo'] === 'egreso') {
                 $egresos[] = $manual['linea'];
@@ -371,6 +387,17 @@ class CalcularBoletaColaborador
             $egresos[] = $renta5ta;
         }
 
+        // Retención judicial por alimentos: va después de AFP/ONP y 5ta porque
+        // se calcula sobre lo que queda tras los descuentos de ley. No toca
+        // ninguna base (es un egreso sin flags).
+        $retencionJudicial = $this->retencionJudicial($colaborador, $ingresos, $egresos, $fechaInicio, $fechaFin);
+        if ($retencionJudicial['linea']) {
+            $egresos[] = $retencionJudicial['linea'];
+        }
+        if ($retencionJudicial['alerta']) {
+            $alertas[] = $retencionJudicial['alerta'];
+        }
+
         // --- Aportaciones ---
         // V3 Fase 6D/6E.1 — EsSalud ya restaba la tardanza desde antes; ahora
         // reutiliza $baseRemunerativaNetaAsistencia (tardanza + HI, calculada
@@ -411,6 +438,38 @@ class CalcularBoletaColaborador
         ];
     }
 
+    public static function nombreMes(string $periodo): string
+    {
+        $meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
+        [$anio, $mes] = array_map('intval', explode('-', $periodo));
+
+        return ($meses[$mes - 1] ?? $periodo).' '.$anio;
+    }
+
+    /**
+     * Órdenes de retención judicial vigentes en el período, aplicadas sobre
+     * ingresos − (AFP/ONP + 5ta + tardanza + horas incompletas).
+     *
+     * @return array{linea: ?array<string, mixed>, alerta: ?string}
+     */
+    private function retencionJudicial(Colaborador $colaborador, array $ingresos, array $egresos, string $fechaInicio, string $fechaFin): array
+    {
+        $ordenes = RetencionJudicial::where('colaborador_id', $colaborador->id)
+            ->vigentesEntre($fechaInicio, $fechaFin)
+            ->orderBy('vigencia_desde')
+            ->get(['tipo', 'valor', 'expediente', 'beneficiario'])
+            ->map(fn (RetencionJudicial $r) => $r->only(['tipo', 'valor', 'expediente', 'beneficiario']))
+            ->all();
+        if (! $ordenes) {
+            return ['linea' => null, 'alerta' => null];
+        }
+
+        $deLey = ['AFP_APORTE_OBLIGATORIO', 'AFP_PRIMA_SEGURO', 'AFP_COMISION', 'ONP', 'RENTA_5TA', 'DESCUENTO_TARDANZA', 'DESCUENTO_HORAS_INCOMPLETAS'];
+        $base = collect($ingresos)->sum('monto') - collect($egresos)->whereIn('codigo', $deLey)->sum('monto');
+
+        return RetencionJudicialCalculator::calcular($ordenes, round((float) $base, 2));
+    }
+
     /**
      * La clasificación remunerativo/renta-5ta SIEMPRE viene del catálogo
      * ConceptoRemuneracion — nunca de una lista hardcodeada acá (Sección 18).
@@ -448,7 +507,10 @@ class CalcularBoletaColaborador
                     'base_utilizada' => null,
                     'tasa_aplicada' => null,
                     'cantidad' => null,
-                    'formula_texto' => 'Monto ingresado por RR.HH. para este período'.($item->motivo ? " — {$item->motivo}" : ''),
+                    'formula_texto' => $item->periodo_origen
+                        ? 'Reintegro de '.self::nombreMes($item->periodo_origen).($item->motivo ? " — {$item->motivo}" : '')
+                        : 'Monto ingresado por RR.HH. para este período'.($item->motivo ? " — {$item->motivo}" : ''),
+                    'periodo_origen' => $item->periodo_origen,
                     // Si RR.HH. eligió una clasificación PLAME concreta
                     // (BONIFICACION/BONO_NO_REMUNERATIVO genéricos no la
                     // tienen por defecto), el snapshot debe usar ESE código,
@@ -461,13 +523,31 @@ class CalcularBoletaColaborador
     }
 
     /**
-     * Renta de 5ta — proyección simplificada (Sección 2.11): NO reconstruye
-     * ingresos de un empleador anterior en el mismo año ni proyecta
-     * gratificaciones futuras con precisión; usa el histórico de boletas
-     * propias del año en curso y una proyección plana de gratificación si el
-     * régimen la tiene. Documentado como PENDIENTE FUNCIONAL para la
-     * liquidación por cese (que sí necesita la lista completa de conceptos
-     * inafectos del art. 18° LIR, distinta de esta).
+     * Renta de 5ta — retención mensual según el art. 40 del Reglamento de la
+     * LIR (procedimiento que publica SUNAT para el empleador):
+     *
+     *  1. Renta bruta anual proyectada = ingreso afecto del mes × meses que
+     *     faltan (incluido el actual) + renta afecta ya percibida en el año
+     *     (boletas propias de ciclos anteriores) + gratificaciones ordinarias
+     *     de julio y diciembre con su bonificación extraordinaria (Ley 30334):
+     *     las pagadas, por su importe real; las pendientes, proyectadas.
+     *  2. − 7 UIT y escala del art. 53 → impuesto anual proyectado.
+     *  3. Retención del mes:
+     *       enero–marzo      impuesto / 12
+     *       abril            (impuesto − retenido ene–mar) / 9
+     *       mayo–julio       (impuesto − retenido ene–abr) / 8
+     *       agosto           (impuesto − retenido ene–jul) / 5
+     *       setiembre–nov.   (impuesto − retenido ene–ago) / 4
+     *       diciembre        impuesto − retenido ene–nov (ajuste final)
+     *     Para simplificar y quedar siempre del lado correcto se resta todo
+     *     lo retenido en el año en ciclos anteriores (que en cada tramo es
+     *     exactamente lo que pide el reglamento cuando no hay ciclos
+     *     duplicados en un mismo mes).
+     *
+     * Antes se dividía el impuesto anual entre los meses restantes sin restar
+     * lo ya retenido (en diciembre se retenía el impuesto de todo el año) y
+     * la gratificación se proyectaba como 1/3 de sueldo al año en vez de dos
+     * sueldos completos.
      */
     public function calcularRenta5ta(Colaborador $colaborador, float $ingresoMensualAfectoRenta5ta, array $parametros, string $fechaCorte, ?int $cicloId): ?array
     {
@@ -476,29 +556,91 @@ class CalcularBoletaColaborador
         }
 
         $fecha = Carbon::parse($fechaCorte);
-        $mesesRestantes = 13 - $fecha->month; // incluye el mes actual
+        $mes = $fecha->month;
+        $mesesRestantes = 13 - $mes; // incluye el mes actual
 
-        $ingresosYaPercibidos = BoletaConcepto::whereHas('boleta', function ($q) use ($colaborador, $fecha, $cicloId) {
-            $q->where('colaborador_id', $colaborador->id)
-                ->where('es_version_vigente', true)
-                ->whereYear('calculado_at', $fecha->year)
-                ->when($cicloId, fn ($q2) => $q2->where('ciclo_id', '!=', $cicloId));
-        })
-            ->where('afecta_renta_5ta', true)
-            ->sum('monto');
+        $previo = $this->bases->quintaDelAnio($colaborador, $fecha->year, $cicloId);
+        $ingresosYaPercibidos = (float) $previo['gravado'];
+        $retenidoPrevio = max(0.0, (float) $previo['retenido']);
 
-        $gratificacionProyectada = $parametros['tasa_gratificacion'] > 0
-            ? round(($ingresoMensualAfectoRenta5ta / 6) * $parametros['tasa_gratificacion'] * 2, 2)
-            : 0.0;
+        $gratificaciones = $this->gratificacionesDelAnioParaQuinta($colaborador, $fecha->year, $ingresoMensualAfectoRenta5ta, $parametros);
 
-        $ingresoAnualProyectado = (float) $ingresosYaPercibidos
+        $ingresoAnualProyectado = round($ingresosYaPercibidos
             + ($ingresoMensualAfectoRenta5ta * $mesesRestantes)
-            + $gratificacionProyectada;
+            + $gratificaciones['total'], 2);
 
         $deduccion = $parametros['deduccion_5ta_uit'] * $parametros['uit'];
         $rentaNetaAnual = max(0, $ingresoAnualProyectado - $deduccion);
+        $impuestoAnual = round(self::impuestoQuinta($rentaNetaAnual, $parametros), 2);
 
-        $impuestoAnual = 0.0;
+        [$divisor, $restaRetenido] = self::divisorQuinta($mes);
+        $retenidoConsiderado = $restaRetenido ? $retenidoPrevio : 0.0;
+        $retencionMensual = round(max(0.0, ($impuestoAnual - $retenidoConsiderado) / $divisor), 2);
+
+        if ($retencionMensual <= 0) {
+            return null;
+        }
+
+        $tramoTexto = $restaRetenido
+            ? "(impuesto anual {$impuestoAnual} − retenido en el año {$retenidoConsiderado}) / {$divisor}"
+            : "impuesto anual {$impuestoAnual} / {$divisor}";
+
+        return [
+            'codigo' => 'RENTA_5TA',
+            'monto' => $retencionMensual,
+            'base_utilizada' => round($rentaNetaAnual, 2),
+            'tasa_aplicada' => null,
+            'cantidad' => null,
+            'formula_texto' => "Proyección anual {$ingresoAnualProyectado} (percibido {$ingresosYaPercibidos} + {$ingresoMensualAfectoRenta5ta} × {$mesesRestantes} meses + gratificaciones {$gratificaciones['total']}) − {$deduccion} ({$parametros['deduccion_5ta_uit']} UIT) = {$rentaNetaAnual} renta neta → {$tramoTexto}",
+        ];
+    }
+
+    /**
+     * Aviso (no bloqueante) cuando el sueldo pactado de un trabajador en
+     * planilla es menor a la RMV vigente a la fecha de corte. La RMV sube
+     * por decreto a mitad de año (DS 015-2026-TR: S/ 1,230 desde el
+     * 01/10/2026) y los contratos no se actualizan solos. Practicantes y
+     * locadores no se rigen por la RMV de la misma forma, así que se omiten.
+     * La jornada parcial de menos de 4 horas diarias puede pagar la
+     * proporción: por eso es aviso y no error.
+     */
+    public static function avisoSueldoBajoRmv(Colaborador $colaborador, float $sueldoBasico, float $rmv): ?string
+    {
+        if ($rmv <= 0 || $sueldoBasico <= 0 || $sueldoBasico >= $rmv) {
+            return null;
+        }
+        if (($colaborador->tipo_trabajador ?? 'trabajador') !== 'trabajador' || $colaborador->esHonorarios()) {
+            return null;
+        }
+
+        $sueldo = number_format($sueldoBasico, 2);
+        $minimo = number_format($rmv, 2);
+
+        return "Sueldo S/ {$sueldo} por debajo de la RMV vigente (S/ {$minimo}). Si trabaja jornada completa, actualiza su remuneración; solo una jornada parcial menor a 4 horas diarias puede pagarse en proporción.";
+    }
+
+    /**
+     * Divisor del mes y si corresponde restar lo ya retenido (Reglamento LIR
+     * art. 40). Diciembre devuelve divisor 1: es el ajuste final.
+     *
+     * @return array{0: int, 1: bool}
+     */
+    public static function divisorQuinta(int $mes): array
+    {
+        return match (true) {
+            $mes <= 3 => [12, false],
+            $mes === 4 => [9, true],
+            $mes <= 7 => [8, true],
+            $mes === 8 => [5, true],
+            $mes <= 11 => [4, true],
+            default => [1, true],
+        };
+    }
+
+    /** Impuesto anual por la escala progresiva acumulativa (TUO LIR art. 53). */
+    public static function impuestoQuinta(float $rentaNetaAnual, array $parametros): float
+    {
+        $impuesto = 0.0;
         foreach ($parametros['tramos_renta_5ta'] as $tramo) {
             $limiteInferior = $tramo['limite_inferior_uit'] * $parametros['uit'];
             $limiteSuperior = $tramo['limite_superior_uit'] !== null ? $tramo['limite_superior_uit'] * $parametros['uit'] : null;
@@ -508,23 +650,44 @@ class CalcularBoletaColaborador
             }
 
             $baseTramo = $limiteSuperior !== null ? min($rentaNetaAnual, $limiteSuperior) - $limiteInferior : $rentaNetaAnual - $limiteInferior;
-            $impuestoAnual += $baseTramo * $tramo['tasa'];
+            $impuesto += $baseTramo * $tramo['tasa'];
         }
 
-        if ($impuestoAnual <= 0) {
-            return null;
+        return $impuesto;
+    }
+
+    /**
+     * Gratificaciones ordinarias del año para la proyección de 5ta: las de
+     * julio/diciembre ya pagadas (Beneficios sociales) por su importe real con
+     * bonificación extraordinaria; las que faltan, una remuneración mensual ×
+     * tasa del régimen (100%/50%/0%) × (1 + tasa de bonificación).
+     *
+     * @return array{total: float, pagadas: float, proyectadas: float}
+     */
+    private function gratificacionesDelAnioParaQuinta(Colaborador $colaborador, int $anio, float $ingresoMensual, array $parametros): array
+    {
+        $tasa = (float) ($parametros['tasa_gratificacion'] ?? 0);
+        $bonificacion = (float) ($parametros['tasa_bonificacion_extraordinaria'] ?? 0);
+
+        $pagadasPorTipo = BeneficioSocialDetalle::where('colaborador_id', $colaborador->id)
+            ->whereHas('beneficioSocial', fn ($q) => $q->whereIn('tipo', ['gratificacion_julio', 'gratificacion_diciembre'])
+                ->where('anio', $anio)->where('estado', 'pagado')->where('es_version_vigente', true))
+            ->with('beneficioSocial:id,tipo')
+            ->get()
+            ->groupBy(fn ($d) => $d->beneficioSocial->tipo)
+            ->map(fn ($ds) => (float) $ds->sum(fn ($d) => (float) $d->bruta + (float) $d->bonificacion_extraordinaria));
+
+        $pagadas = 0.0;
+        $proyectadas = 0.0;
+        foreach (['gratificacion_julio', 'gratificacion_diciembre'] as $tipo) {
+            if ($pagadasPorTipo->has($tipo)) {
+                $pagadas += $pagadasPorTipo->get($tipo);
+            } elseif ($tasa > 0) {
+                $proyectadas += $ingresoMensual * $tasa * (1 + $bonificacion);
+            }
         }
 
-        $retencionMensual = round($impuestoAnual / $mesesRestantes, 2);
-
-        return [
-            'codigo' => 'RENTA_5TA',
-            'monto' => $retencionMensual,
-            'base_utilizada' => round($rentaNetaAnual, 2),
-            'tasa_aplicada' => null,
-            'cantidad' => null,
-            'formula_texto' => "Proyección anual {$ingresoAnualProyectado} − {$deduccion} (deducción {$parametros['deduccion_5ta_uit']} UIT) = {$rentaNetaAnual} renta neta → impuesto anual {$impuestoAnual} / {$mesesRestantes} meses restantes",
-        ];
+        return ['total' => round($pagadas + $proyectadas, 2), 'pagadas' => round($pagadas, 2), 'proyectadas' => round($proyectadas, 2)];
     }
 
     /**

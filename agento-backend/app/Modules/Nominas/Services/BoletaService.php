@@ -206,13 +206,13 @@ class BoletaService
      *
      * @return array<int, int>
      */
-    public function idsExportables(Empresa $empresa, CicloRemunerativo $ciclo, ?string $tipo = null, ?string $busqueda = null): array
+    public function idsExportables(Empresa $empresa, CicloRemunerativo $ciclo, ?string $tipo = null, ?string $busqueda = null, array $estados = ['aprobada', 'pagada']): array
     {
         $this->verificarPertenencia($empresa, $ciclo);
 
         return Boleta::where('ciclo_id', $ciclo->id)
             ->where('es_version_vigente', true)
-            ->whereIn('estado', ['aprobada', 'pagada'])
+            ->whereIn('estado', $estados)
             ->when($tipo === 'honorarios', fn ($q) => $q->where('regimen_laboral_snapshot', 'Locacion de Servicios'))
             ->when($tipo === 'planilla', fn ($q) => $q->where('regimen_laboral_snapshot', '!=', 'Locacion de Servicios'))
             ->when($busqueda, fn ($q) => $q->whereHas('colaborador', fn ($qq) => $qq->where(function ($qq) use ($busqueda) {

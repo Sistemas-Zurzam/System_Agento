@@ -97,6 +97,18 @@ class RotativoPreCalculoTest extends TestCase
         $this->calcularOctubre($colaborador);
     }
 
+    public function test_cesado_con_rol_pendiente_recibe_boleta_prorrateada_hasta_el_cese(): void
+    {
+        $colaborador = $this->rotativoConAsistenciaHasta('2026-10-22', ['2026-10-10']);
+        $colaborador->update(['activo' => false, 'fecha_cese' => '2026-10-22']);
+
+        $calculo = $this->calcularOctubre($colaborador);
+
+        $this->assertGreaterThan(0, $calculo['dias_pagados']);
+        $this->assertLessThan(30, $calculo['dias_pagados']);
+        $this->assertEquals(0, $calculo['dias_falta']);
+    }
+
     public function test_planificacion_muestra_rotativo_de_la_semana_aunque_su_asignacion_ya_termino(): void
     {
         $colaborador = $this->rotativoConAsistenciaHasta('2026-10-22');
@@ -109,15 +121,4 @@ class RotativoPreCalculoTest extends TestCase
         $this->assertContains($colaborador->id, array_column($semana['colaboradores'], 'colaborador_id'));
     }
 
-    public function test_cesado_con_rol_pendiente_recibe_boleta_prorrateada_hasta_el_cese(): void
-    {
-        $colaborador = $this->rotativoConAsistenciaHasta('2026-10-22', ['2026-10-10']);
-        $colaborador->update(['activo' => false, 'fecha_cese' => '2026-10-22']);
-
-        $calculo = $this->calcularOctubre($colaborador);
-
-        $this->assertGreaterThan(0, $calculo['dias_pagados']);
-        $this->assertLessThan(30, $calculo['dias_pagados']);
-        $this->assertEquals(0, $calculo['dias_falta']);
-    }
 }

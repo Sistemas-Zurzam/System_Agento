@@ -2,6 +2,8 @@
 
 namespace App\Modules\Nominas\Http\Controllers;
 
+use App\Modules\Nominas\Application\ResumenCiclo\ResumenCicloRemunerativo;
+use App\Modules\Nominas\Application\RevisionLegal\RevisionLegalPlanilla;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\Asistencia\Support\FechaOperativa;
@@ -289,7 +291,37 @@ class BoletaController extends Controller
         $pagina->getCollection()->each(fn (Boleta $boleta) => $boleta->setAttribute('envio_correo',
             ($envio = $envios->get($boleta->colaborador_id)) ? EnviarBoletasPorCorreo::presentarEnvio($envio, $boleta) : null));
 
+        // Columnas Retenciones y EsSalud de la planilla (Figma sección 20): separa las
+        // retenciones legales de los demás descuentos y el aporte del empleador de las provisiones.
+        $this->adjuntarDesgloseCosto($pagina->getCollection());
+
         return BoletaResource::collection($pagina);
+    }
+
+    /** @param  \Illuminate\Support\Collection<int, Boleta>  $boletas */
+    private function adjuntarDesgloseCosto($boletas): void
+    {
+        $retenciones = collect(ResumenCicloRemunerativo::RETENCIONES)->flatten()->all();
+        $grupos = [
+            'total_retenciones' => $retenciones,
+            'aporte_empleador' => ResumenCicloRemunerativo::APORTE_EMPLEADOR,
+            'provisiones' => ResumenCicloRemunerativo::PROVISIONES,
+        ];
+        $sumas = DB::table('boleta_conceptos as bc')
+            ->join('conceptos_remuneracion as c', 'c.id', '=', 'bc.concepto_id')
+            ->whereIn('bc.boleta_id', $boletas->pluck('id')->all() ?: [0])
+            ->whereIn('c.codigo', array_merge(...array_values($grupos)))
+            ->selectRaw('bc.boleta_id, c.codigo, SUM(bc.monto) as monto')
+            ->groupBy('bc.boleta_id', 'c.codigo')
+            ->get()
+            ->groupBy('boleta_id');
+
+        $boletas->each(function (Boleta $boleta) use ($sumas, $grupos) {
+            $lineas = $sumas->get($boleta->id, collect());
+            foreach ($grupos as $campo => $codigos) {
+                $boleta->setAttribute($campo, round((float) $lineas->whereIn('codigo', $codigos)->sum('monto'), 2));
+            }
+        });
     }
 
     public function idsExportables(Request $request, CicloRemunerativo $ciclo): JsonResponse
@@ -302,6 +334,8 @@ class BoletaController extends Controller
                 $ciclo,
                 $request->input('tipo'),
                 $request->input('busqueda'),
+                // "Aprobar las N calculadas" (Figma): pide solo las calculadas del filtro.
+                $request->input('estado') === 'calculada' ? ['calculada'] : ['aprobada', 'pagada'],
             ),
         ]);
     }
@@ -338,6 +372,22 @@ class BoletaController extends Controller
         $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);
 
         return response()->json($this->boletas->resumen($empresa, $ciclo, $request->input('tipo'), $request->input('busqueda')));
+    }
+
+    /** Datos del Resumen (dashboard) del ciclo. */
+    public function dashboard(Request $request, CicloRemunerativo $ciclo, ResumenCicloRemunerativo $resumen)
+    {
+        $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);
+
+        return response()->json($resumen->paraCiclo($empresa, $ciclo));
+    }
+
+    /** Revisión legal del ciclo antes de calcular (solo lectura, no bloquea). */
+    public function revisionLegal(Request $request, CicloRemunerativo $ciclo, RevisionLegalPlanilla $revision)
+    {
+        $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);
+
+        return response()->json($revision->paraCiclo($empresa, $ciclo));
     }
 
     public function registrarHorasExtraManual(Request $request, CicloRemunerativo $ciclo, int $colaborador): BoletaResource

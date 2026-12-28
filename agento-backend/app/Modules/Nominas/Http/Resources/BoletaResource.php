@@ -85,6 +85,10 @@ class BoletaResource extends JsonResource
             'total_ingresos' => $this->total_ingresos,
             'total_egresos' => $this->total_egresos,
             'total_aportaciones' => $this->total_aportaciones,
+            // Solo en el listado de planilla (BoletaController::adjuntarDesgloseCosto).
+            'total_retenciones' => $this->total_retenciones ?? null,
+            'aporte_empleador' => $this->aporte_empleador ?? null,
+            'provisiones' => $this->provisiones ?? null,
             'neto_a_pagar' => $this->neto_a_pagar,
             'estado' => $this->estado,
             'snapshot_parametros_version' => $this->snapshot_parametros_version,

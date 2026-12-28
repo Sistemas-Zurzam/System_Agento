@@ -1,29 +1,24 @@
 import {
   ArrowLeftOutlined,
-  ApartmentOutlined,
   BankOutlined,
   CalendarOutlined,
   CameraOutlined,
+  CheckOutlined,
   ClockCircleOutlined,
   DeleteOutlined,
   DollarOutlined,
-  EditOutlined,
+  EllipsisOutlined,
+  FileOutlined,
   FileTextOutlined,
-  MedicineBoxOutlined,
-  RiseOutlined,
-  TeamOutlined,
-  UserDeleteOutlined,
-  UserOutlined,
-  UploadOutlined,
-  CheckCircleOutlined,
-  EyeOutlined,
-  IdcardOutlined,
   PlusOutlined,
+  SolutionOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
-import { App, Avatar, Button, Card, DatePicker, Empty, Form, Input, InputNumber, Modal, Progress, Select, Spin, Table, Tabs, Tag, Upload } from 'antd';
+import { App, Avatar, Button, Card, ConfigProvider, DatePicker, Dropdown, Empty, Form, Input, InputNumber, Modal, Select, Spin, Table, Tabs, Tag, Upload } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
-import { colorForName, initialsForName } from '../../../utils/avatarColor';
+import Insignia from '../../../components/Insignia';
+import { initialsForName } from '../../../utils/avatarColor';
 import { TIPO_CONTRATO_OPTIONS } from '../constants/opciones';
 import { useColaboradores } from '../hooks/useColaboradores';
 import EditarCalendarioModal from './EditarCalendarioModal';
@@ -35,19 +30,65 @@ import SuspensionRenta4taModal from '../../remuneraciones/components/SuspensionR
 import VerCarnetModal from './VerCarnetModal';
 
 export const DOCUMENTOS_REQUERIDOS = [
-  { tipo: 'documento_identidad', nombre: 'Copia de documento de identidad' },
-  { tipo: 'recibo_servicio', nombre: 'Recibo de luz o agua' },
-  { tipo: 'contrato_firmado', nombre: 'Contrato firmado' },
-  { tipo: 'certificado_unico_laboral', nombre: 'Certificado Único Laboral (CUL)' },
-  { tipo: 'curriculum_vitae', nombre: 'Currículum vitae (CV)' },
+  { tipo: 'documento_identidad', nombre: 'Copia de documento de identidad', ayuda: 'PDF, JPG o PNG · ambas caras' },
+  { tipo: 'recibo_servicio', nombre: 'Recibo de luz o agua', ayuda: 'PDF, JPG o PNG · sustenta la dirección' },
+  { tipo: 'contrato_firmado', nombre: 'Contrato firmado', ayuda: 'PDF, JPG o PNG · máx. 10 MB' },
+  { tipo: 'certificado_unico_laboral', nombre: 'Certificado Único Laboral (CUL)', ayuda: 'PDF · se descarga gratis en la web del MTPE' },
+  { tipo: 'curriculum_vitae', nombre: 'Currículum vitae (CV)', ayuda: 'PDF, JPG o PNG · máx. 10 MB' },
 ];
+
+// Pestañas y botones con la marca del rediseño (Figma 105:5765).
+const TEMA_FICHA = {
+  token: {
+    fontFamily: "'Manrope', system-ui, 'Segoe UI', Roboto, sans-serif",
+    colorPrimary: '#014693',
+    colorBorder: '#d1d5db',
+    borderRadius: 6,
+  },
+  components: {
+    Tabs: {
+      itemColor: '#374151',
+      itemSelectedColor: '#014693',
+      itemHoverColor: '#014693',
+      inkBarColor: '#014693',
+      horizontalItemGutter: 24,
+      horizontalItemPadding: '10px 0',
+      titleFontSize: 14,
+    },
+    Button: { controlHeight: 38, fontWeight: 500 },
+    Table: { headerBg: '#f9fafb', headerColor: '#374151', headerSplitColor: 'transparent', borderColor: '#d1d5db' },
+  },
+};
 
 function etiquetaContrato(valor) {
   return TIPO_CONTRATO_OPTIONS.find((opcion) => opcion.value === valor)?.label ?? valor ?? '—';
 }
 
 function fecha(fechaValor) {
-  return fechaValor ? dayjs(fechaValor).format('DD MMM YYYY') : '—';
+  return fechaValor ? dayjs(String(fechaValor).slice(0, 10)).format('DD/MM/YYYY') : '—';
+}
+
+function tamano(bytes) {
+  if (!bytes) return null;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function capitalizar(texto) {
+  return texto ? `${texto.charAt(0).toUpperCase()}${texto.slice(1)}` : texto;
+}
+
+function previsionDe(colaborador) {
+  if (colaborador.es_honorarios) return 'Sin régimen previsional (4ta categoría)';
+  const partes = [colaborador.sistema_previsional?.toUpperCase(), colaborador.tipo_comision && `comisión ${colaborador.tipo_comision}`].filter(Boolean);
+  return partes.length ? partes.join(' · ') : null;
+}
+
+/** Cuenta enmascarada: solo los 4 últimos dígitos hasta que se pida verla. */
+function enmascarar(numero) {
+  if (!numero) return null;
+  const limpio = String(numero);
+  return limpio.length > 4 ? `···${limpio.slice(-4)}` : limpio;
 }
 
 function dinero(valor, moneda = 'PEN') {
@@ -68,87 +109,133 @@ function edad(fechaNacimiento) {
   return fechaNacimiento ? `${dayjs().diff(dayjs(fechaNacimiento), 'year')} años` : '—';
 }
 
-function Dato({ label, children }) {
+/** Tarjeta blanca del rediseño: borde gris, radio 8, título de tarjeta 15/23. */
+function Tarjeta({ icono, titulo, subtitulo, extra, children, className = '' }) {
   return (
-    <div>
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className="mt-0.5 font-medium text-gray-900">{children ?? '—'}</p>
+    <section className={`flex flex-col gap-3.5 rounded-lg border border-gray-300 bg-white px-5 pt-4 pb-5 ${className}`}>
+      {(titulo || extra) && (
+        <div className="flex items-center gap-2">
+          {icono && <span className="text-[13px] text-gray-700">{icono}</span>}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h3 className="text-[15px] leading-[23px] font-bold text-gray-900">{titulo}</h3>
+            {subtitulo && <p className="text-[13px] leading-[18px] text-gray-700">{subtitulo}</p>}
+          </div>
+          {extra}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Etiqueta + valor. Sin valor se muestra apagado y, si hay, con su acción. */
+function Dato({ label, children, vacio = '—', accion }) {
+  const tieneValor = children !== null && children !== undefined && children !== '';
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="text-[13px] leading-[18px] text-gray-700">{label}</p>
+      <p className={`text-sm leading-5 font-medium break-words ${tieneValor ? 'text-gray-900' : 'text-gray-500'}`}>{tieneValor ? children : vacio}</p>
+      {!tieneValor && accion}
     </div>
   );
 }
 
-function Indicador({ icono, color, label, valor }) {
+function Enlace({ onClick, children }) {
   return (
-    <Card className="h-full" styles={{ body: { padding: 16 } }}>
-      <div className="flex items-center gap-3">
-        <span className={`flex h-10 w-10 items-center justify-center rounded-full ${color}`}>{icono}</span>
-        <div><p className="text-xs text-gray-500">{label}</p><p className="font-semibold text-gray-900">{valor}</p></div>
-      </div>
-    </Card>
+    <button type="button" onClick={onClick} className="w-fit cursor-pointer text-left text-[13px] leading-[18px] text-agento-blue hover:underline">
+      {children}
+    </button>
   );
 }
 
-function Resumen({ colaborador }) {
+const TONO_ICONO = {
+  brand: 'bg-agento-brand-subtle text-agento-blue',
+  success: 'bg-agento-success-bg text-green-600',
+  warning: 'bg-amber-100 text-amber-700',
+  neutral: 'bg-gray-100 text-gray-700',
+};
+
+function Indicador({ icono, tono = 'brand', label, valor, detalle, detalleTono }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <div className="space-y-4 lg:col-span-2">
-        <Card title={<span><UserOutlined /> Datos personales</span>}>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Dato label="Nombre completo">{colaborador.nombre_completo}</Dato>
-            <Dato label="Documento">{`${colaborador.tipo_documento?.toUpperCase() ?? ''} ${colaborador.numero_documento ?? ''}`.trim()}</Dato>
-            <Dato label="Fecha de nacimiento">{fecha(colaborador.fecha_nacimiento)}</Dato>
-            <Dato label="Edad">{edad(colaborador.fecha_nacimiento)}</Dato>
-            <Dato label="Celular">{colaborador.celular_colaborador}</Dato>
-            <Dato label="Dirección">{colaborador.direccion}</Dato>
-            <Dato label="Email">{colaborador.email}</Dato>
-            <Dato label="Ciudad / distrito">{[colaborador.ciudad_residencia, colaborador.distrito_residencia].filter(Boolean).join(' / ') || '—'}</Dato>
-          </div>
-        </Card>
-        <Card title={<span><TeamOutlined /> Datos laborales</span>}>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Dato label="Empresa">{colaborador.empresa?.nombre_comercial}</Dato>
-            <Dato label="Área">{colaborador.area?.nombre}</Dato>
-            <Dato label="Cargo">{colaborador.cargo}</Dato>
-            <Dato label="Tipo de contrato">{etiquetaContrato(colaborador.tipo_contrato)}</Dato>
-            <Dato label="Modalidad">{colaborador.modalidad_trabajo}</Dato>
-            <Dato label="Fecha de ingreso">{fecha(colaborador.fecha_ingreso)}</Dato>
-            <Dato label="Antigüedad">{antiguedad(colaborador.fecha_ingreso)}</Dato>
-            <Dato label="Régimen laboral">{colaborador.regimen_laboral}</Dato>
-          </div>
-        </Card>
-        <Card size="small" styles={{ body: { padding: '14px 18px' } }}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 font-semibold text-gray-800">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-                <CalendarOutlined />
-              </span>
-              Saldo de vacaciones {dayjs().year()}
-            </div>
-            <p className="text-sm text-gray-500">Sin saldo registrado para este año.</p>
-          </div>
-        </Card>
+    <div className="flex items-center gap-3 rounded-lg border border-gray-300 bg-white px-4 pt-3 pb-4">
+      <span className={`flex size-9 shrink-0 items-center justify-center rounded-md text-sm ${TONO_ICONO[tono]}`}>{icono}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="text-[13px] leading-[18px] text-gray-700">{label}</p>
+        <p className="truncate text-[15px] leading-[23px] font-bold text-gray-900">{valor}</p>
+        {detalle && <p className={`truncate text-[13px] leading-[18px] ${detalleTono === 'warning' ? 'text-amber-700' : 'text-gray-700'}`}>{detalle}</p>}
       </div>
-      <div className="space-y-4">
-        <Card size="small" title={<span><ClockCircleOutlined /> Horario y calendario</span>}>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2"><Dato label="Horario vigente">{colaborador.horario?.nombre}</Dato></div>
-            <Dato label="Modalidad">{colaborador.modalidad_trabajo}</Dato>
-            <Dato label="Desde">{fecha(colaborador.fecha_ingreso)}</Dato>
+    </div>
+  );
+}
+
+function CuentaBancaria({ label, valor, detalle }) {
+  const [visible, setVisible] = useState(false);
+  if (!valor) return <Dato label={label} vacio="Sin registrar" />;
+  const mascara = enmascarar(valor);
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="text-[13px] leading-[18px] text-gray-700">{label}</p>
+      <p className="text-sm leading-5 font-medium break-all text-gray-900">{[detalle, visible ? valor : mascara].filter(Boolean).join(' · ')}</p>
+      {mascara !== valor && <Enlace onClick={() => setVisible((v) => !v)}>{visible ? 'Ocultar' : 'Mostrar'}</Enlace>}
+    </div>
+  );
+}
+
+function Resumen({ colaborador, onEditar }) {
+  const documento = `${colaborador.tipo_documento?.toUpperCase() ?? ''} ${colaborador.numero_documento ?? ''}`.trim();
+  const nacimiento = colaborador.fecha_nacimiento ? `${fecha(colaborador.fecha_nacimiento)} · ${edad(colaborador.fecha_nacimiento)}` : null;
+  const ubicacion = [colaborador.direccion, colaborador.distrito_residencia, colaborador.ciudad_residencia].filter(Boolean).join(', ');
+  const contrato = [
+    etiquetaContrato(colaborador.tipo_contrato),
+    colaborador.fecha_fin_contrato
+      ? `${fecha(colaborador.fecha_ingreso)} al ${fecha(colaborador.fecha_fin_contrato)}`
+      : colaborador.fecha_ingreso && `desde el ${fecha(colaborador.fecha_ingreso)}`,
+  ].filter(Boolean).join(' · ');
+  const remuneracion = colaborador.remuneracion;
+  const sueldo = remuneracion?.salario != null
+    ? [dinero(remuneracion.salario, remuneracion.moneda_salario), remuneracion.periodicidad_pago].filter(Boolean).join(' ')
+    : null;
+  const modalidad = [capitalizar(colaborador.modalidad_trabajo), colaborador.tolerancia_particular_minutos != null && `tolerancia ${colaborador.tolerancia_particular_minutos} min`].filter(Boolean).join(' · ');
+  const cuenta = [colaborador.banco, colaborador.tipo_cuenta, colaborador.moneda_cuenta].filter(Boolean).join(' · ');
+
+  return (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <Tarjeta icono={<UserOutlined />} titulo="Datos personales">
+          <div className="grid gap-x-6 gap-y-3.5 sm:grid-cols-2">
+            <Dato label="Nombre completo">{colaborador.nombre_completo}</Dato>
+            <Dato label="Documento">{documento}</Dato>
+            <Dato label="Fecha de nacimiento">{nacimiento}</Dato>
+            <Dato label="Celular">{colaborador.celular_colaborador}</Dato>
+            <Dato label="Email" vacio="Sin email" accion={onEditar && <Enlace onClick={onEditar}>Agregar email</Enlace>}>{colaborador.email}</Dato>
+            <Dato label="Dirección" vacio="Sin dirección">{ubicacion}</Dato>
           </div>
-        </Card>
-        <Card size="small" title={<span><DollarOutlined /> Remuneración</span>}>
-          <div className="grid grid-cols-2 gap-4">
-            <Dato label="Sueldo base">{dinero(colaborador.remuneracion?.salario, colaborador.remuneracion?.moneda_salario)}</Dato>
-            <Dato label="Periodicidad">{colaborador.remuneracion?.periodicidad_pago}</Dato>
+        </Tarjeta>
+        <Tarjeta icono={<SolutionOutlined />} titulo="Datos laborales">
+          <div className="grid gap-x-6 gap-y-3.5 sm:grid-cols-2">
+            <Dato label="Cargo">{colaborador.cargo}</Dato>
+            <Dato label="Área y sede">{[colaborador.area?.nombre, colaborador.sede?.nombre].filter(Boolean).join(' · ')}</Dato>
+            <Dato label="Tipo de contrato">{contrato}</Dato>
+            <Dato label="Régimen laboral">{capitalizar(colaborador.regimen_laboral)}</Dato>
+            <Dato label="Tipo de trabajador">{capitalizar(colaborador.tipo_trabajador)}</Dato>
+            <Dato label="Empresa">{colaborador.empresa?.nombre_comercial}</Dato>
           </div>
-        </Card>
-        <Card size="small" title={<span><BankOutlined /> Datos bancarios</span>}>
-          <div className="grid grid-cols-2 gap-4">
-            <Dato label="Banco">{colaborador.banco}</Dato><Dato label="Tipo">{colaborador.tipo_cuenta}</Dato>
-            <Dato label="Moneda">{colaborador.moneda_cuenta}</Dato><Dato label="N.º de cuenta">{colaborador.numero_cuenta}</Dato>
-            <Dato label="Cuenta CTS">{colaborador.cts_cuenta}</Dato>
-          </div>
-        </Card>
+        </Tarjeta>
+      </div>
+      <div className="flex w-full shrink-0 flex-col gap-4 lg:w-[380px]">
+        <Tarjeta icono={<ClockCircleOutlined />} titulo="Horario">
+          <Dato label="Horario vigente" vacio={colaborador.es_trabajador_confianza ? 'Sin horario (trabajador de confianza)' : 'Sin horario asignado'}>{colaborador.horario?.nombre}</Dato>
+          <Dato label="Modalidad">{modalidad}</Dato>
+        </Tarjeta>
+        <Tarjeta icono={<DollarOutlined />} titulo="Remuneración">
+          <Dato label="Sueldo base" vacio="Sin remuneración registrada">{sueldo}</Dato>
+          <Dato label="Previsión">{previsionDe(colaborador)}</Dato>
+          <Dato label="Asignación familiar">{colaborador.tiene_hijos_asignacion_familiar ? 'Sí' : 'No'}</Dato>
+        </Tarjeta>
+        <Tarjeta icono={<BankOutlined />} titulo="Datos bancarios">
+          <CuentaBancaria label="Cuenta de haberes" valor={colaborador.numero_cuenta} detalle={cuenta} />
+          <CuentaBancaria label="Cuenta CTS" valor={colaborador.cts_cuenta} />
+        </Tarjeta>
       </div>
     </div>
   );
@@ -156,23 +243,63 @@ function Resumen({ colaborador }) {
 
 function HistorialRemunerativo({ colaborador }) {
   const historial = colaborador.historial_remunerativo ?? [];
-  if (!historial.length) return <Empty description="Sin historial remunerativo" />;
-  return <div className="space-y-3">{historial.map((item) => (
-    <Card key={item.id} size="small">
-      <div className="flex items-center justify-between gap-4">
-        <div><p className="font-semibold">Desde {fecha(item.vigencia_desde)}</p><p className="text-xs text-gray-500">{item.periodicidad_pago}</p></div>
-        <p className="text-lg font-semibold text-emerald-600">{dinero(item.salario, item.moneda_salario)}</p>
-      </div>
-    </Card>
-  ))}</div>;
+  return (
+    <Tarjeta titulo="Historial remunerativo" subtitulo="Cada cambio de sueldo queda registrado con su fecha de vigencia.">
+      {historial.length === 0
+        ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Sin historial remunerativo" />
+        : (
+          <Table
+            rowKey="id"
+            size="middle"
+            pagination={false}
+            dataSource={historial}
+            scroll={{ x: true }}
+            className="rounded-md border border-gray-300 [&_.ant-table-thead_th]:!text-xs [&_.ant-table-thead_th]:!font-medium [&_.ant-table-thead_th]:!uppercase"
+            columns={[
+              { title: 'Vigente desde', dataIndex: 'vigencia_desde', render: (v) => fecha(v) },
+              { title: 'Sueldo', dataIndex: 'salario', render: (v, item) => <span className="font-medium text-gray-900">{dinero(v, item.moneda_salario)}</span> },
+              { title: 'Periodicidad', dataIndex: 'periodicidad_pago', render: (v) => capitalizar(v) ?? '—' },
+              { title: 'Asignación familiar', dataIndex: 'asignacion_familiar', render: (v) => (v ? 'Sí' : 'No') },
+            ]}
+          />
+        )}
+    </Tarjeta>
+  );
 }
 
 function Asistencia() {
-  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aún no hay marcaciones de asistencia registradas para este colaborador." />;
+  return (
+    <Tarjeta titulo="Asistencia">
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aún no hay marcaciones de asistencia registradas para este colaborador." />
+    </Tarjeta>
+  );
 }
 
 function Nominas() {
-  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aún no existen nóminas calculadas para este colaborador." />;
+  return (
+    <Tarjeta titulo="Nóminas">
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aún no existen nóminas calculadas para este colaborador." />
+    </Tarjeta>
+  );
+}
+
+/**
+ * Agento aún no tiene un módulo de onboarding (Reclutamiento solo deja una
+ * tarea de seguimiento al contratar). La pestaña lo dice con honestidad en
+ * vez de mostrar tareas que no existen.
+ */
+function Onboarding({ colaborador }) {
+  return (
+    <Tarjeta titulo="Onboarding" subtitulo={colaborador.fecha_ingreso ? `Ingresó el ${fecha(colaborador.fecha_ingreso)}` : undefined}>
+      <div className="flex flex-col items-center gap-2 rounded-md border border-dashed border-gray-300 px-6 py-10 text-center">
+        <span className="flex size-10 items-center justify-center rounded-md bg-agento-brand-subtle text-agento-blue"><CheckOutlined /></span>
+        <p className="text-sm leading-5 font-medium text-gray-900">Sin plantilla de onboarding</p>
+        <p className="max-w-md text-[13px] leading-[18px] text-gray-700">
+          Las tareas de inducción (accesos, equipo, capacitación) todavía no se gestionan en Agento. Si la persona llegó por Selección, su seguimiento aparece como tarea en ese módulo.
+        </p>
+      </div>
+    </Tarjeta>
+  );
 }
 
 const TIPOS_MOVIMIENTO_VACACIONES = [
@@ -244,12 +371,12 @@ function Vacaciones({ colaborador, listarVacacionMovimientos, crearVacacionMovim
     { title: '', render: (_, m) => colaborador.activo && <Button size="small" danger type="text" icon={<DeleteOutlined />} onClick={() => eliminar(m)} /> },
   ];
 
-  return <div>
-    <div className="mb-3 flex items-center justify-between">
-      <p className="text-sm text-gray-500">Kardex de ajustes vacacionales — alimenta el cálculo de vacaciones truncas al momento del cese.</p>
-      {colaborador.activo && <Button icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>Registrar ajuste</Button>}
-    </div>
-    <Table rowKey="id" size="small" loading={loading} dataSource={movimientos} columns={columns} pagination={false} locale={{ emptyText: 'Sin movimientos registrados' }} />
+  return <Tarjeta
+    titulo="Vacaciones"
+    subtitulo="Kardex de ajustes vacacionales: alimenta el cálculo de vacaciones truncas al momento del cese."
+    extra={colaborador.activo && <Button icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>Registrar ajuste</Button>}
+  >
+    <Table rowKey="id" size="middle" loading={loading} dataSource={movimientos} columns={columns} pagination={false} scroll={{ x: true }} locale={{ emptyText: 'Sin movimientos registrados' }} className="rounded-md border border-gray-300 [&_.ant-table-thead_th]:!text-xs [&_.ant-table-thead_th]:!font-medium [&_.ant-table-thead_th]:!uppercase" />
 
     <Modal title="Registrar ajuste vacacional" open={modalOpen} onCancel={() => setModalOpen(false)} onOk={() => form.submit()} okText="Registrar" confirmLoading={guardando} destroyOnHidden centered>
       <Form form={form} layout="vertical" onFinish={guardar} initialValues={{ tipo: 'ajuste' }}>
@@ -267,7 +394,7 @@ function Vacaciones({ colaborador, listarVacacionMovimientos, crearVacacionMovim
         </Form.Item>
       </Form>
     </Modal>
-  </div>;
+  </Tarjeta>;
 }
 
 export function Legajo({ colaborador, subiendo, viendo, onImportar, onVer, soloLectura = false }) {
@@ -275,23 +402,45 @@ export function Legajo({ colaborador, subiendo, viendo, onImportar, onVer, soloL
   const totalCargados = DOCUMENTOS_REQUERIDOS.filter(({ tipo }) => cargados.some((documento) => documento.tipo === tipo)).length;
   const porcentaje = Math.round((totalCargados / DOCUMENTOS_REQUERIDOS.length) * 100);
 
-  return <div>
-    <Card className="mb-5 border-amber-300"><p className="font-medium">{totalCargados} de {DOCUMENTOS_REQUERIDOS.length} documentos requeridos</p><Progress percent={porcentaje} showInfo={false} /></Card>
-    <h3 className="mb-3 font-semibold">Documentos requeridos</h3>
-    <div className="space-y-2">{DOCUMENTOS_REQUERIDOS.map(({ tipo, nombre }) => {
+  const completo = totalCargados === DOCUMENTOS_REQUERIDOS.length;
+
+  return <Tarjeta
+    titulo="Documentos del legajo"
+    subtitulo={`${totalCargados} de ${DOCUMENTOS_REQUERIDOS.length} subidos · PDF, JPG, PNG o WEBP, máx. 10 MB por archivo.`}
+  >
+    <div className="h-2 overflow-hidden rounded bg-gray-100" role="progressbar" aria-valuenow={porcentaje} aria-valuemin={0} aria-valuemax={100} aria-label="Avance del legajo">
+      <div className={`h-2 rounded ${completo ? 'bg-green-600' : 'bg-amber-700'}`} style={{ width: `${porcentaje}%` }} />
+    </div>
+    {DOCUMENTOS_REQUERIDOS.map(({ tipo, nombre, ayuda }) => {
       const documento = cargados.find((item) => item.tipo === tipo);
-      return <Card key={tipo} size="small"><div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">{documento ? <CheckCircleOutlined className="text-green-600" /> : <FileTextOutlined className="text-gray-500" />}<div className="min-w-0"><p className="font-medium">{nombre}</p><p className={`truncate text-xs ${documento ? 'text-green-600' : 'text-gray-500'}`}>{documento?.nombre_original ?? 'No cargado'}</p></div></div>
-        {!soloLectura && (
-          <div className="flex items-center gap-2">
-            {documento && <Button size="small" icon={<EyeOutlined />} loading={viendo === documento.id} onClick={() => onVer(documento)}>Ver</Button>}
-            <Upload accept=".pdf,.jpg,.jpeg,.png,.webp" showUploadList={false} beforeUpload={(archivo) => { onImportar(tipo, archivo); return false; }}><Button size="small" icon={<UploadOutlined />} loading={subiendo === tipo}>{documento ? 'Reemplazar' : 'Importar'}</Button></Upload>
+      const subirBoton = (texto, tipoBoton) => (
+        <Upload accept=".pdf,.jpg,.jpeg,.png,.webp" showUploadList={false} beforeUpload={(archivo) => { onImportar(tipo, archivo); return false; }}>
+          <Button type={tipoBoton} loading={subiendo === tipo}>{texto}</Button>
+        </Upload>
+      );
+      return (
+        <div key={tipo} className={`flex flex-wrap items-center gap-3 rounded-md border border-gray-300 bg-white px-3.5 py-3 ${documento ? '' : 'border-dashed'}`}>
+          <span className={`flex size-9 shrink-0 items-center justify-center rounded-md text-sm ${documento ? 'bg-agento-success-bg text-green-600' : 'bg-agento-brand-subtle text-agento-blue'}`}>
+            {documento ? <CheckOutlined /> : <FileOutlined />}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="text-sm leading-5 font-medium text-gray-900">{nombre}</p>
+            <p className="truncate text-[13px] leading-[18px] text-gray-700">
+              {documento
+                ? [documento.created_at && `Subido el ${fecha(documento.created_at)}`, tamano(documento.tamano_bytes)].filter(Boolean).join(' · ') || documento.nombre_original
+                : ayuda}
+            </p>
           </div>
-        )}
-      </div></Card>;
-    })}</div>
-    <p className="mt-3 text-xs text-gray-500">Formatos permitidos: PDF, JPG, PNG y WEBP. Tamaño máximo: 10 MB por archivo.</p>
-  </div>;
+          {!soloLectura && (documento
+            ? <div className="flex items-center gap-1">
+              <Button type="text" className="!text-agento-blue" loading={viendo === documento.id} onClick={() => onVer(documento)}>Ver</Button>
+              {subirBoton('Reemplazar', 'text')}
+            </div>
+            : subirBoton('Subir', 'default'))}
+        </div>
+      );
+    })}
+  </Tarjeta>;
 }
 
 export default function FichaColaborador({ colaboradorId, user, onVolver }) {
@@ -398,14 +547,29 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
     setDocumentoVista(null);
   };
 
+  const documentosCargados = colaborador
+    ? DOCUMENTOS_REQUERIDOS.filter(({ tipo }) => (colaborador.documentos ?? []).some((d) => d.tipo === tipo)).length
+    : 0;
+  const esNuevo = Boolean(colaborador?.activo && colaborador?.fecha_ingreso && dayjs().diff(dayjs(colaborador.fecha_ingreso), 'day') <= 30);
+
   const tabs = useMemo(() => colaborador ? [
-    { key: 'resumen', label: <span><UserOutlined /> Resumen</span>, children: <Resumen colaborador={colaborador} /> },
-    { key: 'remuneraciones', label: <span><RiseOutlined /> Historial remunerativo</span>, children: <HistorialRemunerativo colaborador={colaborador} /> },
-    { key: 'asistencia', label: <span><MedicineBoxOutlined /> Asistencia</span>, children: <Asistencia /> },
-    { key: 'nominas', label: <span><DollarOutlined /> Nóminas</span>, children: <Nominas /> },
-    { key: 'vacaciones', label: <span><CalendarOutlined /> Vacaciones</span>, children: <Vacaciones colaborador={colaborador} listarVacacionMovimientos={listarVacacionMovimientos} crearVacacionMovimiento={crearVacacionMovimiento} eliminarVacacionMovimiento={eliminarVacacionMovimiento} /> },
-    { key: 'legajo', label: <span><FileTextOutlined /> Legajo</span>, children: <Legajo colaborador={colaborador} subiendo={subiendoDocumento} viendo={viendoDocumento} onImportar={importarDocumento} onVer={abrirDocumento} /> },
-  ] : [], [colaborador, subiendoDocumento, viendoDocumento]);
+    { key: 'resumen', label: 'Resumen', children: <Resumen colaborador={colaborador} onEditar={() => setEditarOpen(true)} /> },
+    {
+      key: 'legajo',
+      label: <span className="flex items-center gap-1.5">Legajo <Insignia tono={documentosCargados === DOCUMENTOS_REQUERIDOS.length ? 'success' : 'warning'}>{documentosCargados}/{DOCUMENTOS_REQUERIDOS.length}</Insignia></span>,
+      children: <Legajo colaborador={colaborador} subiendo={subiendoDocumento} viendo={viendoDocumento} onImportar={importarDocumento} onVer={abrirDocumento} />,
+    },
+    {
+      key: 'onboarding',
+      label: <span className="flex items-center gap-1.5">Onboarding {esNuevo && <Insignia tono="brand">Nuevo</Insignia>}</span>,
+      children: <Onboarding colaborador={colaborador} />,
+    },
+    { key: 'remuneraciones', label: 'Historial remunerativo', children: <HistorialRemunerativo colaborador={colaborador} /> },
+    { key: 'asistencia', label: 'Asistencia', children: <Asistencia /> },
+    { key: 'nominas', label: 'Nóminas', children: <Nominas /> },
+    { key: 'vacaciones', label: 'Vacaciones', children: <Vacaciones colaborador={colaborador} listarVacacionMovimientos={listarVacacionMovimientos} crearVacacionMovimiento={crearVacacionMovimiento} eliminarVacacionMovimiento={eliminarVacacionMovimiento} /> },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ] : [], [colaborador, subiendoDocumento, viendoDocumento, documentosCargados, esNuevo]);
 
   const guardarCalendario = async (dias) => {
     setGuardandoCalendario(true);
@@ -634,75 +798,112 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
   if (loading) return <div className="flex min-h-96 items-center justify-center"><Spin size="large" /></div>;
   if (!colaborador) return <Empty description="No se pudo cargar el colaborador"><Button onClick={onVolver}>Volver</Button></Empty>;
 
-  return <div className="mx-auto max-w-7xl">
-    <Button type="text" icon={<ArrowLeftOutlined />} onClick={onVolver} className="mb-4">Volver a empleados</Button>
-    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-      <div className="h-20 bg-gradient-to-r from-violet-700 via-violet-500 to-violet-300" />
-      <div className="relative px-5 pb-5 sm:px-7">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="flex min-w-0 items-end gap-4">
-            <div className="relative -mt-9 shrink-0">
-              <Avatar
-                size={84}
-                src={fotoUrl}
-                onClick={() => fotoUrl && setDocumentoVista({ url: fotoUrl, nombre: 'Foto de perfil', mimeType: 'image/webp' })}
-                className={`border-4 border-white text-xl font-bold shadow-md ${fotoUrl ? 'cursor-pointer' : ''}`}
-                style={{ backgroundColor: colorForName(colaborador.nombre_completo) }}
-              >
-                {initialsForName(colaborador.nombre_completo)}
-              </Avatar>
-              <Upload accept="image/jpeg,image/png,image/webp" showUploadList={false} beforeUpload={subirFoto}>
-                <Button
-                  shape="circle"
-                  size="small"
-                  icon={<CameraOutlined />}
-                  loading={subiendoFoto}
-                  className="absolute right-0 bottom-0 shadow-sm"
-                  aria-label="Cambiar foto de perfil"
-                  title="Foto de perfil (opcional)"
-                />
-              </Upload>
-            </div>
-            <div className="min-w-0 pb-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-xl font-bold text-gray-950">{colaborador.nombre_completo}</h2>
-                <Tag color={colaborador.activo ? 'green' : 'default'} className="m-0">{colaborador.activo ? 'Activo' : 'Inactivo'}</Tag>
-                <Tag color="blue" className="m-0">{etiquetaContrato(colaborador.tipo_contrato)}</Tag>
-                {colaborador.es_trabajador_confianza && (
-                  <Tag color="gold" className="m-0" title="No se le descuenta por faltas/tardanzas ni se le paga horas extra">
-                    Trabajador de confianza
-                  </Tag>
-                )}
-              </div>
-              <p className="mt-1 font-medium text-gray-600">{colaborador.cargo}</p>
-            </div>
+  const subtitulo = [colaborador.cargo, colaborador.area?.nombre, colaborador.sede?.nombre, colaborador.empresa?.nombre_comercial, colaborador.legajo].filter(Boolean).join(' · ');
+  const estado = colaborador.eliminado
+    ? { texto: 'Eliminado', tono: 'neutral' }
+    : colaborador.activo
+      ? { texto: 'Activo', tono: 'success' }
+      : { texto: colaborador.fecha_cese ? `Cesado el ${fecha(colaborador.fecha_cese)}` : 'Inactivo', tono: 'neutral' };
+
+  // Fin de contrato: indeterminado si no hay fecha; ámbar a 30 días o menos.
+  const diasFin = colaborador.fecha_fin_contrato ? dayjs(colaborador.fecha_fin_contrato).startOf('day').diff(dayjs().startOf('day'), 'day') : null;
+  const finContrato = colaborador.fecha_fin_contrato
+    ? {
+      valor: fecha(colaborador.fecha_fin_contrato),
+      detalle: diasFin < 0 ? `Venció hace ${Math.abs(diasFin)} ${Math.abs(diasFin) === 1 ? 'día' : 'días'}` : diasFin === 0 ? 'Vence hoy' : `Vence en ${diasFin} ${diasFin === 1 ? 'día' : 'días'}`,
+      tono: colaborador.activo && diasFin <= 30 ? 'warning' : undefined,
+    }
+    : { valor: 'Indeterminado', detalle: 'Sin fecha de término', tono: undefined };
+  const documentosPendientes = DOCUMENTOS_REQUERIDOS.length - documentosCargados;
+
+  const accionesMas = [
+    { key: 'calendario', label: 'Ver calendario', onClick: () => setCalendarioOpen(true) },
+    { type: 'divider' },
+    ...(colaborador.activo
+      ? [{ key: 'cese', label: <span className="text-amber-700">Registrar cese…</span>, onClick: () => setCeseOpen(true) }]
+      : [
+        { key: 'reingreso', label: 'Registrar reingreso…', onClick: () => setReingresoOpen(true) },
+        { key: 'revertir', label: 'Revertir cese registrado por error…', onClick: confirmarReactivacion },
+      ]),
+    { type: 'divider' },
+    { key: 'eliminar', label: 'Eliminar registro…', danger: true, onClick: confirmarEliminacion },
+  ];
+
+  return <ConfigProvider theme={TEMA_FICHA}><div className="flex flex-col gap-4 font-manrope">
+    <button type="button" onClick={onVolver} className="flex w-fit cursor-pointer items-center gap-1.5 text-sm leading-5 font-medium text-agento-blue hover:underline">
+      <ArrowLeftOutlined className="text-[11px]" /> Personas
+    </button>
+
+    {/* Encabezado: identidad y acciones (Figma 105:6096) */}
+    <div className="rounded-lg border border-gray-300 bg-white px-5 pt-4 pb-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <div className="relative shrink-0">
+            <Avatar
+              size={64}
+              src={fotoUrl}
+              onClick={() => fotoUrl && setDocumentoVista({ url: fotoUrl, nombre: 'Foto de perfil', mimeType: 'image/webp' })}
+              className={`!bg-agento-brand-subtle text-lg font-bold !text-agento-blue ${fotoUrl ? 'cursor-pointer' : ''}`}
+            >
+              {initialsForName(colaborador.nombre_completo)}
+            </Avatar>
+            <Upload accept="image/jpeg,image/png,image/webp" showUploadList={false} beforeUpload={subirFoto}>
+              <Button
+                shape="circle"
+                size="small"
+                icon={<CameraOutlined />}
+                loading={subiendoFoto}
+                className="!absolute -right-1 -bottom-1 shadow-sm"
+                aria-label="Cambiar foto de perfil"
+                title="Foto de perfil (opcional)"
+              />
+            </Upload>
           </div>
-          <div className="flex flex-wrap gap-1 rounded-xl border border-gray-100 bg-gray-50 p-1.5">
-            <Button type="text" size="small" icon={<ClockCircleOutlined />} onClick={() => setHorarioOpen(true)}>Horario</Button>
-            <Button type="text" size="small" icon={<CalendarOutlined />} onClick={() => setCalendarioOpen(true)}>Calendario</Button>
-            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditarOpen(true)}>Editar datos</Button>
-            <Button type="text" size="small" icon={<IdcardOutlined />} onClick={() => setCarnetOpen(true)}>Carnet</Button>
-            <span className="mx-1 hidden w-px bg-gray-200 sm:block" />
-            {colaborador.activo
-              ? <Button type="text" size="small" danger icon={<UserDeleteOutlined />} onClick={() => setCeseOpen(true)}>Cesar</Button>
-              : <>
-                <Button type="text" size="small" className="text-green-700" icon={<PlusOutlined />} onClick={() => setReingresoOpen(true)}>Registrar reingreso</Button>
-                <Button type="text" size="small" onClick={confirmarReactivacion}>Revertir cese</Button>
-              </>}
-            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={confirmarEliminacion}>Eliminar</Button>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[22px] leading-[30px] font-bold text-gray-900 sm:text-[26px] sm:leading-[34px]">{colaborador.nombre_completo}</h1>
+              <Insignia tono={estado.tono}>{estado.texto}</Insignia>
+              <Insignia tono="info">{etiquetaContrato(colaborador.tipo_contrato)}</Insignia>
+              {colaborador.es_trabajador_confianza && (
+                <span title="No se le descuenta por faltas/tardanzas ni se le paga horas extra"><Insignia tono="warning">Trabajador de confianza</Insignia></span>
+              )}
+            </div>
+            <p className="text-sm leading-5 text-gray-700">{subtitulo}</p>
           </div>
         </div>
-        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-gray-100 pt-4 text-sm text-gray-500">
-          <span className="flex items-center gap-1.5"><ApartmentOutlined /> {colaborador.empresa?.nombre_comercial ?? 'Sin empresa'}</span>
-          <span className="flex items-center gap-1.5"><TeamOutlined /> {colaborador.area?.nombre ?? 'Sin área'}</span>
-          <span className="flex items-center gap-1.5"><IdcardOutlined /> Legajo: {colaborador.legajo}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => setHorarioOpen(true)}>Horario</Button>
+          <Button onClick={() => setCarnetOpen(true)}>Carnet</Button>
+          <Button type="primary" onClick={() => setEditarOpen(true)}>Editar datos</Button>
+          <Dropdown menu={{ items: accionesMas }} trigger={['click']} placement="bottomRight">
+            <Button icon={<EllipsisOutlined />} aria-label="Más acciones" />
+          </Dropdown>
         </div>
       </div>
     </div>
-    <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Indicador icono={<ClockCircleOutlined />} color="bg-violet-50 text-violet-600" label="Antigüedad" valor={antiguedad(colaborador.fecha_ingreso)} /><Indicador icono={<DollarOutlined />} color="bg-green-50 text-green-600" label="Sueldo base" valor={dinero(colaborador.remuneracion?.salario, colaborador.remuneracion?.moneda_salario)} /><Indicador icono={<CalendarOutlined />} color="bg-blue-50 text-blue-600" label="Vacaciones disp." valor="Sin saldo" /><Indicador icono={<RiseOutlined />} color="bg-amber-50 text-amber-600" label="Asistencia 3M" valor="Sin registros" /></div>
+
+    {/* Indicadores (Figma 105:6117) */}
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Indicador icono={<ClockCircleOutlined />} label="Antigüedad" valor={antiguedad(colaborador.fecha_ingreso)} detalle={colaborador.fecha_ingreso ? `Desde el ${fecha(colaborador.fecha_ingreso)}` : null} />
+      <Indicador
+        icono={<DollarOutlined />}
+        tono="success"
+        label="Sueldo base"
+        valor={dinero(colaborador.remuneracion?.salario, colaborador.remuneracion?.moneda_salario)}
+        detalle={[capitalizar(colaborador.remuneracion?.periodicidad_pago), colaborador.es_honorarios ? null : colaborador.sistema_previsional?.toUpperCase()].filter(Boolean).join(' · ') || null}
+      />
+      <Indicador icono={<CalendarOutlined />} tono={finContrato.tono === 'warning' ? 'warning' : 'neutral'} label="Fin de contrato" valor={finContrato.valor} detalle={finContrato.detalle} detalleTono={finContrato.tono} />
+      <Indicador
+        icono={<FileTextOutlined />}
+        tono={documentosPendientes > 0 ? 'warning' : 'success'}
+        label="Legajo"
+        valor={`${documentosCargados} de ${DOCUMENTOS_REQUERIDOS.length}`}
+        detalle={documentosPendientes > 0 ? `${documentosPendientes} ${documentosPendientes === 1 ? 'documento pendiente' : 'documentos pendientes'}` : 'Completo'}
+      />
+    </div>
+
     {colaborador.es_honorarios && (
       <Card
-        className="mt-5"
         size="small"
         title="Suspensión de retenciones de 4ta categoría"
         extra={!(colaborador.suspensiones_renta_4ta ?? []).some((s) => s.anio === anioActual) && (
@@ -721,7 +922,7 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
       </Card>
     )}
     {colaborador.vinculos_anteriores?.length > 0 && (
-      <Card className="mt-5" size="small" title="Vínculos laborales anteriores">
+      <Card size="small" title="Vínculos laborales anteriores">
         <Table
           size="small"
           rowKey="id"
@@ -738,7 +939,7 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
         />
       </Card>
     )}
-    <Tabs className="mt-5" items={tabs} />
+    <Tabs items={tabs} className="[&_.ant-tabs-nav]:!mb-4 [&_.ant-tabs-nav::before]:!border-gray-300" />
     <EditarHorarioColaboradorModal open={horarioOpen} colaborador={colaborador} submitting={guardandoHorario} onGuardar={guardarHorario} onCancel={() => setHorarioOpen(false)} />
     <EditarCalendarioModal open={calendarioOpen} colaborador={colaborador} submitting={guardandoCalendario} onGuardar={guardarCalendario} onCancel={() => setCalendarioOpen(false)} />
     <EditarColaboradorModal open={editarOpen} colaborador={colaborador} user={user} submitting={guardandoEdicion} onGuardar={guardarEdicion} onCancel={() => setEditarOpen(false)} />
@@ -755,5 +956,5 @@ export default function FichaColaborador({ colaboradorId, user, onVolver }) {
         <iframe title={documentoVista.nombre} src={documentoVista.url} className="h-[72vh] w-full rounded-lg border border-gray-200" />
       ) : null}
     </Modal>
-  </div>;
+  </div></ConfigProvider>;
 }

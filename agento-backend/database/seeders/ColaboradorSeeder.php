@@ -261,7 +261,7 @@ class ColaboradorSeeder extends Seeder
                 'tipo_comision' => $afps->has('prima') ? 'flujo' : null,
                 'cuspp' => $afps->has('prima') ? 'PRI-'.str_pad((string) (1000 + $this->indiceGlobal), 6, '0', STR_PAD_LEFT) : null,
                 'tiene_hijos_asignacion_familiar' => true,
-                'salario' => 1130,
+                'salario' => 1230, // RMV vigente desde 01/10/2026 (DS 015-2026-TR)
             ]),
 
             // 5. Practicante — modalidad formativa, sin previsional, subvención baja.

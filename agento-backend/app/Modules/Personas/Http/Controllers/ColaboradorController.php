@@ -39,13 +39,61 @@ class ColaboradorController extends Controller
 
     public function index(Request $request): AnonymousResourceCollection
     {
+        $filtros = $request->validate([
+            'area_id' => ['nullable', 'integer'],
+            'estado' => ['nullable', 'in:activos,cesados,eliminados,todos'],
+        ]);
         $empresaIds = $this->resolverEmpresaIds($request);
         $perPage = max(1, min((int) $request->input('per_page', 10), 50));
 
-        $paginador = $this->colaboradores->listar($empresaIds, $request->input('busqueda'), $perPage);
+        $paginador = $this->colaboradores->listar($empresaIds, $request->input('busqueda'), $perPage, $filtros);
 
         return ColaboradorResource::collection($paginador)
             ->additional(['stats' => $this->colaboradores->estadisticas($empresaIds)]);
+    }
+
+    public function exportar(Request $request): StreamedResponse
+    {
+        $filtros = $request->validate([
+            'area_id' => ['nullable', 'integer'],
+            'estado' => ['nullable', 'in:activos,cesados,eliminados,todos'],
+            'busqueda' => ['nullable', 'string', 'max:255'],
+        ]);
+        $empresaIds = $this->resolverEmpresaIds($request);
+        $estado = $filtros['estado'] ?? 'todos';
+        $query = Colaborador::withTrashed()
+            ->whereIn('empresa_id', $empresaIds)
+            ->with(['empresa:id,nombre_comercial', 'area:id,nombre', 'sede:id,nombre'])
+            ->when($filtros['busqueda'] ?? null, fn ($q, $busqueda) => $q->where(function ($q) use ($busqueda) {
+                $q->where('nombres', 'like', "%{$busqueda}%")
+                    ->orWhere('apellidos', 'like', "%{$busqueda}%")
+                    ->orWhere('legajo', 'like', "%{$busqueda}%")
+                    ->orWhere('numero_documento', 'like', "%{$busqueda}%")
+                    ->orWhere('cargo', 'like', "%{$busqueda}%");
+            }))
+            ->when($filtros['area_id'] ?? null, fn ($q, $areaId) => $q->where('area_id', $areaId))
+            ->when($estado === 'activos', fn ($q) => $q->whereNull('deleted_at')->where('activo', true))
+            ->when($estado === 'cesados', fn ($q) => $q->whereNull('deleted_at')->where('activo', false))
+            ->when($estado === 'eliminados', fn ($q) => $q->whereNotNull('deleted_at'))
+            ->orderBy('empresa_id')->orderBy('legajo');
+
+        return response()->streamDownload(function () use ($query) {
+            $salida = fopen('php://output', 'w');
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, ['Empresa', 'Legajo', 'Nombres', 'Apellidos', 'Tipo documento', 'Número documento', 'Área', 'Cargo', 'Sede', 'Correo', 'Celular', 'Tipo contrato', 'Estado', 'Fecha ingreso', 'Fecha cese'], ';');
+            foreach ($query->lazy(500) as $colaborador) {
+                fputcsv($salida, [
+                    $colaborador->empresa?->nombre_comercial, $colaborador->legajo,
+                    $colaborador->nombres, $colaborador->apellidos, $colaborador->tipo_documento,
+                    $colaborador->numero_documento, $colaborador->area?->nombre, $colaborador->cargo,
+                    $colaborador->sede?->nombre, $colaborador->email, $colaborador->celular_colaborador,
+                    $colaborador->tipo_contrato,
+                    $colaborador->trashed() ? 'Eliminado' : ($colaborador->activo ? 'Activo' : 'Cesado'),
+                    $colaborador->fecha_ingreso?->toDateString(), $colaborador->fecha_cese?->toDateString(),
+                ], ';');
+            }
+            fclose($salida);
+        }, 'colaboradores-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function rotativosSinRol(Request $request): JsonResponse

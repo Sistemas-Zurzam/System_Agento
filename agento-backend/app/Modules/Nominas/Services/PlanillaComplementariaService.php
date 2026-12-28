@@ -902,10 +902,15 @@ class PlanillaComplementariaService
                     );
                 } else {
                     $conceptoDependiente ??= ConceptoRemuneracion::where('codigo', 'HE_100')->where('activo', true)->firstOrFail();
-                    $monto = round(((float) $remuneracion->salario / 30) * 2, 2);
+                    // Misma base que las horas al 100% del ciclo regular
+                    // (ValorHoraOrdinaria: sueldo + asignación familiar), para
+                    // que un feriado valga lo mismo se pague a tiempo o después.
+                    $asignacionFamiliar = (float) collect($base['ingresos'] ?? [])->where('codigo', 'ASIGNACION_FAMILIAR')->sum('monto');
+                    $monto = round((((float) $remuneracion->salario + $asignacionFamiliar) / 30) * 2, 2);
+                    $textoBase = $asignacionFamiliar > 0 ? "{$remuneracion->salario} + {$asignacionFamiliar}" : (string) $remuneracion->salario;
                     $this->agregarConcepto(
                         $ciclo->empresa, $detalle, $conceptoDependiente->id, null, $monto,
-                        "Cálculo automático: ({$remuneracion->salario} / 30) × 2 por feriado trabajado {$fechaFeriado}, sin descanso sustitutorio",
+                        "Cálculo automático: ({$textoBase}) / 30 × 2 por feriado trabajado {$fechaFeriado}, sin descanso sustitutorio",
                         $usuarioId,
                         true,
                     );
