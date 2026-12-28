@@ -33,10 +33,12 @@ use App\Modules\Nominas\Http\Controllers\HorasExtraMontoController;
 use App\Modules\Nominas\Http\Controllers\LiquidacionCeseController;
 use App\Modules\Nominas\Http\Controllers\NominaImportacionHistoricaController;
 use App\Modules\Nominas\Http\Controllers\PagoSemanalZazuController;
+use App\Modules\Nominas\Http\Controllers\PagoMasivoController;
 use App\Modules\Nominas\Http\Controllers\PagoSemanalZazuIntegracionController;
 use App\Modules\Nominas\Http\Controllers\ComisionesController;
 use App\Modules\Nominas\Http\Controllers\PlanillaComplementariaController;
 use App\Modules\Nominas\Http\Controllers\PropuestaConceptoController;
+use App\Modules\Nominas\Http\Controllers\RetencionJudicialController;
 use App\Modules\Nominas\Http\Controllers\SunatCatalogoController;
 use App\Modules\Nominas\Http\Controllers\TramoRentaController;
 use App\Modules\Nominas\Http\Controllers\VacacionMovimientoController;
@@ -244,6 +246,7 @@ Route::middleware('jwt')->group(function () {
     Route::post('/control-acceso/colaboradores/{colaborador}/marcar-manual', [ControlAccesoController::class, 'marcarManual'])->middleware('permiso:control_acceso.marcar');
 
     Route::get('/colaboradores', [ColaboradorController::class, 'index'])->middleware('permiso:colaboradores.ver');
+    Route::get('/colaboradores/exportar', [ColaboradorController::class, 'exportar'])->middleware('permiso:colaboradores.ver');
     Route::post('/colaboradores', [ColaboradorController::class, 'store'])->middleware('permiso:colaboradores.crear');
     Route::get('/colaboradores/calendario-defecto', [ColaboradorController::class, 'calendarioDefecto'])->middleware('permiso:colaboradores.crear');
     Route::get('/colaboradores/rotativos-sin-rol', [ColaboradorController::class, 'rotativosSinRol'])->middleware('permiso:colaboradores.ver');
@@ -284,6 +287,8 @@ Route::middleware('jwt')->group(function () {
     Route::get('/ciclos-remunerativos-reporte-ejecutivo/excel', [CicloRemunerativoController::class, 'exportarReporteEjecutivoExcel'])->middleware('permiso:nominas.ver');
     Route::get('/ciclos-remunerativos-reporte-ejecutivo/datos', [CicloRemunerativoController::class, 'datosReporteEjecutivo'])->middleware('permiso:nominas.ver');
     Route::post('/ciclos-remunerativos', [CicloRemunerativoController::class, 'store'])->middleware('permiso:nominas.gestionar_ciclos');
+    Route::get('/ciclos-remunerativos-por-empresa', [CicloRemunerativoController::class, 'porEmpresa'])->middleware('permiso:nominas.ver');
+    Route::post('/ciclos-remunerativos-por-empresa', [CicloRemunerativoController::class, 'generarPorEmpresa'])->middleware('permiso:nominas.gestionar_ciclos');
     Route::put('/ciclos-remunerativos/{ciclo}', [CicloRemunerativoController::class, 'actualizar'])->middleware('permiso:nominas.gestionar_ciclos');
     Route::patch('/ciclos-remunerativos/{ciclo}/corte-asistencia', [CicloRemunerativoController::class, 'actualizarCorteAsistencia'])->middleware('permiso:nominas.gestionar_ciclos');
     Route::delete('/ciclos-remunerativos/{ciclo}', [CicloRemunerativoController::class, 'eliminar'])->middleware('permiso:nominas.gestionar_ciclos');
@@ -294,6 +299,7 @@ Route::middleware('jwt')->group(function () {
     Route::patch('/ciclos-remunerativos/{ciclo}/cerrar', [CicloRemunerativoController::class, 'cerrar'])->middleware('permiso:nominas.cerrar_periodo');
     Route::patch('/ciclos-remunerativos/{ciclo}/reabrir', [CicloRemunerativoController::class, 'reabrir'])->middleware('permiso:nominas.cerrar_periodo');
     Route::patch('/ciclos-remunerativos/{ciclo}/marcar-pagado', [CicloRemunerativoController::class, 'marcarPagado'])->middleware('permiso:nominas.pagar');
+    Route::get('/ciclos-remunerativos/{ciclo}/planilla/excel', [CicloRemunerativoController::class, 'exportarPlanillaExcel'])->middleware('permiso:nominas.ver');
     Route::get('/ciclos-remunerativos/{ciclo}/planilla-pagada/excel', [CicloRemunerativoController::class, 'exportarPlanillaPagadaExcel'])->middleware('permiso:nominas.ver');
     Route::get('/ciclos-remunerativos/{ciclo}/plame-validacion', [CicloRemunerativoController::class, 'validarPlame'])->middleware('permiso:nominas.ver');
     Route::post('/ciclos-remunerativos/{ciclo}/plame/exportar/planilla', [CicloRemunerativoController::class, 'exportarPlamePlanilla'])->middleware('permiso:nominas.ver');
@@ -315,12 +321,22 @@ Route::middleware('jwt')->group(function () {
     Route::get('/ciclos-remunerativos/{ciclo}/boletas-exportables/ids', [BoletaController::class, 'idsExportables'])->middleware('permiso:nominas.ver');
     Route::post('/ciclos-remunerativos/{ciclo}/boletas/imprimir-masivo', [BoletaController::class, 'imprimirMasivo'])->middleware('permiso:nominas.ver');
     Route::get('/ciclos-remunerativos/{ciclo}/resumen', [BoletaController::class, 'resumen'])->middleware('permiso:nominas.ver');
+    Route::get('/ciclos-remunerativos/{ciclo}/dashboard', [BoletaController::class, 'dashboard'])->middleware('permiso:nominas.ver');
+    Route::get('/ciclos-remunerativos/{ciclo}/revision-legal', [BoletaController::class, 'revisionLegal'])->middleware('permiso:nominas.ver');
     Route::get('/ciclos-remunerativos/{ciclo}/aportes-previsionales', [BoletaController::class, 'aportesPrevisionales'])->middleware('permiso:nominas.ver');
+    Route::get('/beneficios-sociales/estados', [BeneficioSocialController::class, 'estados'])->middleware('permiso:nominas.ver');
     Route::get('/beneficios-sociales/resumen', [BeneficioSocialController::class, 'resumen'])->middleware('permiso:nominas.ver');
     Route::post('/beneficios-sociales/calcular', [BeneficioSocialController::class, 'calcular'])->middleware('permiso:nominas.calcular');
     Route::patch('/beneficios-sociales/{beneficio}/pagar', [BeneficioSocialController::class, 'marcarPagado'])->middleware('permiso:nominas.pagar');
     Route::post('/beneficios-sociales/detalles/{detalle}/depositos', [BeneficioSocialController::class, 'registrarDeposito'])->middleware('permiso:nominas.pagar');
     Route::post('/beneficios-sociales/detalles/{detalle}/depositos-cts', [BeneficioSocialController::class, 'registrarDepositoCts'])->middleware('permiso:nominas.pagar');
+    // TXT del banco para pagar la gratificación calculada (cuenta de haberes de cada colaborador).
+    Route::post('/beneficios-sociales/{beneficio}/gratificacion/telecredito-bcp/exportar', [BeneficioSocialController::class, 'exportarTxtGratificacionBcp'])->middleware('permiso:nominas.telecredito_exportar');
+    Route::post('/beneficios-sociales/{beneficio}/gratificacion/bbva-netcash/exportar', [BeneficioSocialController::class, 'exportarTxtGratificacionBbva'])->middleware('permiso:nominas.bbva_netcash_exportar');
+    // Horas extra y comisiones pagadas fuera de las planillas de Agento (promedio de la gratificación).
+    Route::get('/beneficios-sociales/variables-fuera-planilla', [BeneficioSocialController::class, 'variablesFueraPlanilla'])->middleware('permiso:nominas.ver');
+    Route::post('/beneficios-sociales/variables-fuera-planilla', [BeneficioSocialController::class, 'registrarVariableFueraPlanilla'])->middleware('permiso:nominas.calcular');
+    Route::delete('/beneficios-sociales/variables-fuera-planilla/{variable}', [BeneficioSocialController::class, 'eliminarVariableFueraPlanilla'])->middleware('permiso:nominas.calcular');
     // CTS histórica: el Excel de RR.HH. del primer semestre sin data previa en Agento.
     Route::post('/beneficios-sociales/cts/excel/previsualizar', [CtsController::class, 'previsualizarExcel'])->middleware('permiso:nominas.calcular');
     Route::post('/beneficios-sociales/cts/excel', [CtsController::class, 'importarExcel'])->middleware('permiso:nominas.calcular');
@@ -395,6 +411,18 @@ Route::middleware('jwt')->group(function () {
     Route::post('/ciclos-remunerativos/{ciclo}/complementarias/telecredito-bcp/exportar-masivo', [PlanillaComplementariaController::class, 'exportarBcpMasivo'])->middleware('permiso:nominas.telecredito_exportar');
     Route::post('/ciclos-remunerativos/{ciclo}/complementarias/bbva-netcash/exportar-masivo', [PlanillaComplementariaController::class, 'exportarBbvaMasivo'])->middleware('permiso:nominas.bbva_netcash_exportar');
 
+    // Pago masivo de planilla: un lote con boletas aprobadas de varias empresas
+    // y ciclos, archivos por banco y confirmación con constancia. Ver PagoMasivoService.
+    Route::get('/pagos-masivos/preparar', [PagoMasivoController::class, 'preparar'])->middleware('permiso:nominas.pagar');
+    Route::get('/pagos-masivos', [PagoMasivoController::class, 'index'])->middleware('permiso:nominas.ver');
+    Route::post('/pagos-masivos', [PagoMasivoController::class, 'store'])->middleware(['permiso:nominas.pagar', 'throttle:20,1']);
+    Route::get('/pagos-masivos/{lote}', [PagoMasivoController::class, 'show'])->middleware('permiso:nominas.ver');
+    Route::get('/pagos-masivos/{lote}/archivos/{archivo}', [PagoMasivoController::class, 'descargarArchivo'])->middleware('permiso:nominas.pagar');
+    Route::get('/pagos-masivos/{lote}/zip', [PagoMasivoController::class, 'descargarZip'])->middleware('permiso:nominas.pagar');
+    Route::post('/pagos-masivos/{lote}/confirmar', [PagoMasivoController::class, 'confirmar'])->middleware('permiso:nominas.pagar');
+    Route::patch('/pagos-masivos/{lote}/anular', [PagoMasivoController::class, 'anular'])->middleware('permiso:nominas.pagar');
+    Route::get('/pagos-masivos/{lote}/comprobante', [PagoMasivoController::class, 'comprobante'])->middleware('permiso:nominas.ver');
+
     // Pagos semanales de motorizados enviados por Zazu (lote aparte del ciclo
     // mensual). Ver PagoSemanalZazuService.
     Route::get('/pagos-semanales', [PagoSemanalZazuController::class, 'index'])->middleware('permiso:nominas.ver');
@@ -434,6 +462,15 @@ Route::middleware('jwt')->group(function () {
     Route::post('/consumos-comida/importaciones/{consumoImportacion}/aplicar', [ConsumoComidaController::class, 'aplicar'])->middleware('permiso:nominas.gestionar_ciclos');
     Route::post('/consumos-comida/importaciones/{consumoImportacion}/anular', [ConsumoComidaController::class, 'anular'])->middleware('permiso:nominas.gestionar_ciclos');
 
+    // Retención judicial por alimentos (órdenes del juzgado por colaborador).
+    Route::get('/colaboradores/{colaborador}/retenciones-judiciales', [RetencionJudicialController::class, 'index'])->middleware('permiso:nominas.ver');
+    Route::post('/colaboradores/{colaborador}/retenciones-judiciales', [RetencionJudicialController::class, 'store'])->middleware('permiso:nominas.gestionar_ciclos');
+    Route::put('/retenciones-judiciales/{retencion}', [RetencionJudicialController::class, 'update'])->whereNumber('retencion')->middleware('permiso:nominas.gestionar_ciclos');
+    Route::delete('/retenciones-judiciales/{retencion}', [RetencionJudicialController::class, 'destroy'])->whereNumber('retencion')->middleware('permiso:nominas.gestionar_ciclos');
+
+    // Carga masiva de bonos, comisiones, descuentos y reintegros por Excel.
+    Route::get('/ciclos-remunerativos/{ciclo}/conceptos/plantilla', [CicloRemunerativoController::class, 'plantillaConceptos'])->middleware('permiso:nominas.ver');
+    Route::post('/ciclos-remunerativos/{ciclo}/conceptos/importar', [CicloRemunerativoController::class, 'importarConceptos'])->middleware(['permiso:nominas.gestionar_ciclos', 'throttle:20,1']);
     Route::get('/ciclos-remunerativos/{ciclo}/colaboradores/{colaborador}/conceptos', [CicloRemunerativoController::class, 'listarConceptos'])->middleware('permiso:nominas.ver');
     Route::post('/ciclos-remunerativos/{ciclo}/colaboradores/{colaborador}/conceptos', [CicloRemunerativoController::class, 'registrarConcepto'])->middleware('permiso:nominas.gestionar_ciclos');
     // Bandeja de RR. HH.: propuestas de bono/comisión del Portal de Empresa.

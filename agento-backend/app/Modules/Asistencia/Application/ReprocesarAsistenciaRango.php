@@ -122,6 +122,25 @@ class ReprocesarAsistenciaRango
                     ->delete();
             }
 
+            // Igual que con el ingreso: después del último día trabajado no
+            // hay jornada. Si algún proceso (importación, planificación,
+            // cobertura, carnet) generó resultados posteriores al cese, el
+            // calendario los muestra como "Presente" y Nómina los podría
+            // leer. Se eliminan solo dentro del rango solicitado.
+            if ($colaborador->fecha_cese) {
+                $primerDiaPosteriorCese = $colaborador->fecha_cese->copy()->startOfDay()->addDay();
+                if ($primerDiaPosteriorCese->lte($fin)) {
+                    $eliminadosAnterioresIngreso += AsistenciaResultadoDiario::query()
+                        ->where('empresa_id', $empresa->id)
+                        ->where('colaborador_id', $colaborador->id)
+                        ->whereBetween('fecha', [
+                            $primerDiaPosteriorCese->max($inicio)->toDateString(),
+                            $fin->toDateString(),
+                        ])
+                        ->delete();
+                }
+            }
+
             for ($fecha = $inicio->copy(); $fecha->lte($fin); $fecha->addDay()) {
                 if ($fecha->lt($colaborador->fecha_ingreso->copy()->startOfDay())) {
                     continue;

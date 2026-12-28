@@ -12,9 +12,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * acotado por ciclo_id (que puede pertenecer a cualquier empresa autorizada
  * del usuario, ver CicloRemunerativo), no por la empresa activa.
  */
-#[Fillable(['empresa_id', 'ciclo_id', 'colaborador_id', 'concepto_id', 'concepto_definicion_id', 'monto', 'motivo', 'creado_por'])]
+#[Fillable(['empresa_id', 'ciclo_id', 'colaborador_id', 'concepto_id', 'concepto_definicion_id', 'monto', 'motivo', 'periodo_origen', 'creado_por'])]
 class ColaboradorConceptoPeriodo extends Model
 {
+    /**
+     * Conceptos que se pueden pagar como reintegro de un mes anterior: los
+     * ingresos remunerativos que la planilla genera o registra cada mes.
+     */
+    public const REINTEGRABLES = ['SUELDO_BASICO', 'ASIGNACION_FAMILIAR', 'HE_25', 'HE_35', 'HE_100', 'COMISION', 'BONIFICACION'];
+
     protected $table = 'colaborador_conceptos_periodo';
 
     protected function casts(): array

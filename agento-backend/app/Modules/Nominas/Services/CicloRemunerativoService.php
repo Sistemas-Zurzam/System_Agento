@@ -378,6 +378,7 @@ class CicloRemunerativoService
             'concepto_definicion_id' => $datos['concepto_definicion_id'] ?? null,
             'monto' => $datos['monto'],
             'motivo' => $datos['motivo'] ?? null,
+            'periodo_origen' => $datos['periodo_origen'] ?? null,
             'creado_por' => $usuarioId,
         ]);
     }
@@ -401,6 +402,7 @@ class CicloRemunerativoService
             'concepto_definicion_id' => $datos['concepto_definicion_id'] ?? null,
             'monto' => $datos['monto'],
             'motivo' => $datos['motivo'] ?? null,
+            'periodo_origen' => $datos['periodo_origen'] ?? null,
         ]);
 
         return $item;
@@ -458,6 +460,17 @@ class CicloRemunerativoService
         // Empresas con «Pago por clases» (Firme Studio): además, horas extra y clases extra de las instructoras.
         if ($empresa->pago_por_clases_habilitado) {
             array_push($ingresosHonorariosPermitidos, 'HORAS_EXTRA_CLASES', 'CLASES_EXTRA');
+        }
+        if (! empty($datos['periodo_origen'])) {
+            if ($esHonorarios) {
+                throw ValidationException::withMessages(['periodo_origen' => 'Los reintegros de meses anteriores son para trabajadores en planilla.']);
+            }
+            if (! in_array($concepto->codigo, ColaboradorConceptoPeriodo::REINTEGRABLES, true)) {
+                throw ValidationException::withMessages(['concepto_id' => 'Como reintegro solo se pagan sueldo, asignación familiar, horas extra, comisiones o bonificaciones.']);
+            }
+            if ($datos['periodo_origen'] >= $ciclo->fecha_inicio->format('Y-m')) {
+                throw ValidationException::withMessages(['periodo_origen' => 'El mes de origen debe ser anterior al ciclo que lo paga.']);
+            }
         }
         if ($esHonorarios && $concepto->tipo === 'ingreso' && ! in_array($concepto->codigo, $ingresosHonorariosPermitidos, true)) {
             throw ValidationException::withMessages([

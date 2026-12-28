@@ -54,7 +54,7 @@ class ParametroLaboralDefinicionSeeder extends Seeder
             ['clave' => 'horas_extra_limite_35_h', 'grupo' => 'Horas Extra', 'nombre' => 'Límite 35% (horas)', 'unidad' => 'horas', 'orden' => 15],
             ['clave' => 'horas_extra_tasa_x25', 'grupo' => 'Horas Extra', 'nombre' => 'Tasa primeras horas', 'unidad' => 'x', 'orden' => 16],
             ['clave' => 'horas_extra_tasa_x35', 'grupo' => 'Horas Extra', 'nombre' => 'Tasa siguientes horas', 'unidad' => 'x', 'orden' => 17],
-            ['clave' => 'horas_extra_tasa_nocturna', 'grupo' => 'Horas Extra', 'nombre' => 'Tasa nocturna/feriado', 'unidad' => 'x', 'orden' => 18],
+            ['clave' => 'horas_extra_tasa_nocturna', 'grupo' => 'Horas Extra', 'nombre' => 'Tasa feriado o descanso trabajado (sobretasa 100%)', 'unidad' => 'x', 'orden' => 18],
 
             // Renta
             ['clave' => 'renta_4ta_tasa', 'grupo' => 'Renta', 'nombre' => 'Renta 4ta (tasa)', 'unidad' => '%', 'orden' => 19],
