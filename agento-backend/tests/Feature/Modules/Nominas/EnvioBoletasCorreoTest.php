@@ -238,6 +238,23 @@ class EnvioBoletasCorreoTest extends TestCase
         $this->assertStringStartsWith('%PDF', $pdf->generar($boleta));
     }
 
+    public function test_la_boleta_muestra_la_fecha_de_cese_solo_si_ceso_hasta_el_cierre_del_periodo(): void
+    {
+        [$empresa, , $b] = $this->escenario();
+        $html = function (?string $cese) use ($empresa, $b): string {
+            $b['con_correo']->colaborador()->first()->update(['fecha_cese' => $cese]);
+            $boleta = app(BoletaService::class)->ver($empresa, $b['con_correo']->fresh());
+
+            return view('nominas.boleta-pdf', app(BoletaPdf::class)->datos($boleta))->render();
+        };
+
+        $this->assertStringNotContainsString('Fecha de cese', $html(null));
+        $conCese = $html('2026-10-20');
+        $this->assertStringContainsString('Fecha de cese', $conCese);
+        $this->assertStringContainsString('20/10/2026', $conCese);
+        $this->assertStringNotContainsString('Fecha de cese', $html('2026-11-15'));
+    }
+
     public function test_numero_a_letras_coincide_con_el_frontend(): void
     {
         $this->assertSame('CERO Y 00/100 SOLES', NumeroALetras::convertir(0));

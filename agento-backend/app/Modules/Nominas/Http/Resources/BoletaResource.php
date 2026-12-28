@@ -3,6 +3,7 @@
 namespace App\Modules\Nominas\Http\Resources;
 
 use App\Modules\Configuracion\Http\Resources\EmpresaResource;
+use App\Modules\Personas\Support\VinculoLaboral;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -10,6 +11,8 @@ class BoletaResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $vinculo = $this->fechasDelVinculo();
+
         return [
             'id' => $this->id,
             'ciclo_id' => $this->ciclo_id,
@@ -43,7 +46,8 @@ class BoletaResource extends JsonResource
                 'area' => $this->colaborador?->relationLoaded('area') ? $this->colaborador->area?->nombre : null,
                 'sede' => $this->colaborador?->relationLoaded('sede') ? $this->colaborador->sede?->nombre : null,
                 'categoria_trabajador' => $this->colaborador?->categoria_trabajador,
-                'fecha_ingreso' => $this->colaborador?->fecha_ingreso?->toDateString(),
+                'fecha_ingreso' => $vinculo['ingreso'],
+                'fecha_cese' => $vinculo['cese'],
             ],
             // Detalle completo de la empresa (RUC, dirección, logo) para el
             // encabezado de la boleta imprimible — no reemplaza
@@ -109,6 +113,33 @@ class BoletaResource extends JsonResource
                 'importe_aporte_regimen_pensionario' => $this->comprobanteRh->importe_aporte_regimen_pensionario,
             ] : null),
             'conceptos' => BoletaConceptoResource::collection($this->whenLoaded('conceptos')),
+        ];
+    }
+
+    /**
+     * Ingreso y cese del vínculo laboral que corresponde al período de la
+     * boleta (un reingresado conserva los de su vínculo anterior en sus
+     * boletas antiguas). El cese solo se informa si ya había ocurrido al
+     * cierre del período: un cese posterior no altera boletas previas.
+     *
+     * @return array{ingreso: ?string, cese: ?string}
+     */
+    private function fechasDelVinculo(): array
+    {
+        $colaborador = $this->colaborador;
+        $ciclo = $this->resource->relationLoaded('ciclo') ? $this->ciclo : null;
+
+        if (! $colaborador || ! $ciclo?->fecha_inicio || ! $ciclo->fecha_fin) {
+            return ['ingreso' => $colaborador?->fecha_ingreso?->toDateString(), 'cese' => null];
+        }
+
+        $fin = $ciclo->fecha_fin->toDateString();
+        $colaborador = VinculoLaboral::proyectar($colaborador, $ciclo->fecha_inicio->toDateString(), $fin);
+        $cese = $colaborador->fecha_cese?->toDateString();
+
+        return [
+            'ingreso' => $colaborador->fecha_ingreso?->toDateString(),
+            'cese' => $cese !== null && $cese <= $fin ? $cese : null,
         ];
     }
 

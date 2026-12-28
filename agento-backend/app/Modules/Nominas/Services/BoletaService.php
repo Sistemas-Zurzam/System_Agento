@@ -149,7 +149,7 @@ class BoletaService
     {
         $this->verificarPertenencia($empresa, $ciclo);
 
-        return Boleta::where('ciclo_id', $ciclo->id)
+        $pagina = Boleta::where('ciclo_id', $ciclo->id)
             ->where('es_version_vigente', true)
             ->when($tipo === 'honorarios', fn ($q) => $q->where('regimen_laboral_snapshot', 'Locacion de Servicios'))
             ->when($tipo === 'planilla', fn ($q) => $q->where('regimen_laboral_snapshot', '!=', 'Locacion de Servicios'))
@@ -163,6 +163,12 @@ class BoletaService
             ->with(['colaborador.empresa', 'colaborador.suspensionesRenta4ta'])
             ->orderBy('colaborador_id')
             ->paginate($perPage);
+
+        // BoletaResource necesita el período para informar la fecha de cese;
+        // todas las boletas son de este ciclo, no hace falta otra consulta.
+        $pagina->getCollection()->each(fn (Boleta $boleta) => $boleta->setRelation('ciclo', $ciclo));
+
+        return $pagina;
     }
 
     /**

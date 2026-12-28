@@ -950,6 +950,9 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
           <div className="min-w-0">
             <p className="truncate font-semibold text-gray-900">{boleta.colaborador?.nombre_completo}</p>
             <p className="truncate text-xs text-gray-400">{boleta.colaborador?.cargo ?? boleta.colaborador?.legajo}</p>
+            {boleta.colaborador?.fecha_cese && (
+              <p className="text-xs font-semibold text-red-600">Cesado el {boleta.colaborador.fecha_cese.split('-').reverse().join('/')}</p>
+            )}
           </div>
         </div>
       ),
@@ -1285,6 +1288,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
                   loading={boletasLoading}
                   dataSource={boletas}
                   columns={columnas}
+                  rowClassName={(boleta) => (boleta.colaborador?.fecha_cese ? '[&>td]:!bg-red-50 hover:[&>td]:!bg-red-100' : '')}
                   scroll={{ x: 1100 }}
                   rowSelection={puedeSeleccionarBoletas ? {
                     selectedRowKeys: boletasSeleccionadas,

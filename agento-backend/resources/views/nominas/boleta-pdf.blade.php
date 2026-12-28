@@ -67,6 +67,9 @@
                 <tr><td>Cargo</td><td class="valor">{{ $b['colaborador']['cargo'] ?? '—' }}</td></tr>
                 <tr><td>Área</td><td class="valor">{{ $b['colaborador']['area'] ?? '—' }}</td></tr>
                 <tr><td>Fecha de ingreso</td><td class="valor">{{ $fecha($b['colaborador']['fecha_ingreso'] ?? null) }}</td></tr>
+                @if ($b['colaborador']['fecha_cese'] ?? null)
+                    <tr><td>Fecha de cese</td><td class="valor">{{ $fecha($b['colaborador']['fecha_cese']) }}</td></tr>
+                @endif
                 <tr><td>Régimen laboral</td><td class="valor">{{ $b['regimen_laboral'] ?? '—' }}</td></tr>
                 <tr><td>AFP / ONP</td><td class="valor">{{ ($b['colaborador']['sistema_previsional'] ?? null) === 'onp' ? 'ONP' : 'AFP' }}</td></tr>
                 <tr><td>CUSPP</td><td class="valor">{{ $b['colaborador']['cuspp'] ?: 'No registrado' }}</td></tr>

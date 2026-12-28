@@ -224,6 +224,7 @@ export default function BoletaDocumento({ detalle }) {
             <Dato label="Cargo" value={texto(detalle.colaborador?.cargo)} />
             <Dato label="Área" value={texto(detalle.colaborador?.area)} />
             <Dato label="Fecha de Ingreso" value={detalle.colaborador?.fecha_ingreso ? dayjs(detalle.colaborador.fecha_ingreso).format('DD/MM/YYYY') : '—'} />
+            {detalle.colaborador?.fecha_cese && <Dato label="Fecha de Cese" value={dayjs(detalle.colaborador.fecha_cese).format('DD/MM/YYYY')} />}
             <Dato label="Régimen Laboral" value={texto(detalle.regimen_laboral)} />
             <Dato label="AFP / ONP" value={sistemaPrevisional} />
             <Dato label="CUSPP" value={detalle.colaborador?.cuspp || 'No registrado'} />
