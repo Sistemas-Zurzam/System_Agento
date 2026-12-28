@@ -11,7 +11,7 @@ import { useEmpresas } from '../hooks/useEmpresas';
  *  - etiqueta: texto pequeño sobre el selector (p. ej. en el panel lateral).
  *  - ocultarSiUnica: no se dibuja si el usuario solo puede elegir una empresa.
  */
-export default function EmpresaActivaFiltro({ user, onUserRefresh, className = 'w-56', etiqueta, ocultarSiUnica = false, compacto = false }) {
+export default function EmpresaActivaFiltro({ user, onUserRefresh, className = 'w-56', etiqueta, ocultarSiUnica = false }) {
   const { message } = App.useApp();
   const { empresas, fetchEmpresas, activarEmpresa } = useEmpresas();
   const [switching, setSwitching] = useState(false);
@@ -41,33 +41,6 @@ export default function EmpresaActivaFiltro({ user, onUserRefresh, className = '
   const opciones = empresas
     .filter((empresa) => empresa.activa)
     .map((empresa) => ({ value: empresa.id, label: empresa.nombre_comercial }));
-
-  // Variante del encabezado (Figma «Top bar», context/Empresa): pastilla con
-  // la etiqueta «Empresa» y la empresa activa. Con una sola empresa se
-  // muestra el nombre sin desplegable.
-  if (compacto) {
-    return (
-      <div className="flex h-9 items-center gap-2 rounded-md border border-gray-300 bg-white pl-3 whitespace-nowrap">
-        <span className="text-xs leading-4 font-medium text-gray-700">Empresa</span>
-        {opciones.length <= 1 ? (
-          <span className="pr-3 text-sm leading-5 font-medium text-gray-900">{user?.empresa?.nombre_comercial}</span>
-        ) : (
-          <Select
-            value={user?.empresa?.id}
-            onChange={handleChange}
-            loading={switching}
-            disabled={switching}
-            variant="borderless"
-            popupMatchSelectWidth={false}
-            className="min-w-32 font-medium [&_.ant-select-selector]:!pl-0"
-            showSearch
-            optionFilterProp="label"
-            options={opciones}
-          />
-        )}
-      </div>
-    );
-  }
 
   if (ocultarSiUnica && opciones.length <= 1) return null;
 

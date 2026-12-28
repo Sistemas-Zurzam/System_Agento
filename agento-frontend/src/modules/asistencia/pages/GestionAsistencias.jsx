@@ -1,10 +1,9 @@
-import { ArrowLeftOutlined, RightOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, DownOutlined, EditOutlined, ExclamationCircleOutlined, EyeOutlined, FileExcelOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined, TeamOutlined, UploadOutlined, UsergroupAddOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Calendar, Card, ConfigProvider, DatePicker, Dropdown, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag, TimePicker, Tooltip, Typography, Upload } from 'antd';
+import { ArrowLeftOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, DownOutlined, EditOutlined, ExclamationCircleOutlined, EyeOutlined, FileExcelOutlined, FolderOpenOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, ScheduleOutlined, SearchOutlined, SendOutlined, TeamOutlined, UploadOutlined, UsergroupAddOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Calendar, Card, DatePicker, Dropdown, Empty, Form, Input, Modal, Select, Space, Statistic, Table, Tabs, Tag, TimePicker, Tooltip, Typography, Upload } from 'antd';
 import dayjs from 'dayjs';
 import 'dayjs/locale/es';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Insignia from '../../../components/Insignia';
-import ResumenAsistencia from '../components/ResumenAsistencia';
+import EmpresaActivaFiltro from '../../configuracion/components/EmpresaActivaFiltro';
 import PlanificacionRotativos from '../components/PlanificacionRotativos';
 import useMontosHorasExtra from '../hooks/useMontosHorasExtra';
 import { ESTADOS_ASISTENCIA, claveEstadoAsistencia } from '../constants/estadosAsistencia';
@@ -43,38 +42,6 @@ const hora = (valor) => (valor ? dayjs(valor).format('HH:mm') : '—');
 // y se muestran como el día anterior; se toma solo la parte AAAA-MM-DD.
 const diaDe = (valor) => dayjs(valor ? String(valor).slice(0, 10) : valor);
 const claveEstado = claveEstadoAsistencia;
-
-/** Tokens de la vista (Figma «Asistencias», Rediseño 2026): Manrope, bordes #d1d5db, pestañas brand. */
-const TEMA_ASISTENCIAS = {
-  token: { fontFamily: "'Manrope', system-ui, 'Segoe UI', Roboto, sans-serif", colorBorder: '#d1d5db', borderRadius: 6 },
-  components: {
-    Tabs: { itemSelectedColor: '#014693', inkBarColor: '#014693', itemColor: '#374151', itemHoverColor: '#014693', horizontalItemGutter: 24 },
-    Table: { headerBg: '#f9fafb', headerColor: '#374151', headerSplitColor: 'transparent', borderColor: '#d1d5db' },
-  },
-};
-
-/** Filtros en pastilla (Figma «Revisión del equipo» / «Solicitudes»): el elegido va en oscuro. */
-function Chips({ valor, onCambio, opciones }) {
-  return (
-    <div className="flex flex-wrap gap-2" role="tablist">
-      {opciones.map((o) => {
-        const activo = o.value === valor;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            role="tab"
-            aria-selected={activo}
-            onClick={() => onCambio(o.value)}
-            className={`cursor-pointer rounded-md border px-2.5 py-1 text-[13px] leading-[18px] font-medium ${activo ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 bg-white text-gray-900 hover:bg-gray-50'}`}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 function EstadoDia({ resultado, mostrarHoras = false }) {
   const estado = resultado ? (ESTADOS[claveEstado(resultado)] ?? ESTADOS.no_programado) : ESTADOS.no_programado;
@@ -1327,17 +1294,15 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
     { title: 'Acciones', width: 90, render: (_, row) => puedeResolverIncidencias ? <Button type="link" size="small" onClick={() => editarJornada(row)}>Editar</Button> : '—' },
   ], []);
 
-  const resumen = <ResumenAsistencia
-    rango={rango}
-    stats={stats}
-    incidencias={incidencias}
-    horasExtra={horasExtra}
-    permisos={permisos}
-    gestiones={solicitudesArea}
-    periodos={periodos}
-    puedeGestionarPeriodos={puedeGestionarPeriodos}
-    onIr={setActiveTab}
-  />;
+  const resumen = <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+    <Card size="small"><Statistic title="Jornadas procesadas" value={stats.jornadas ?? 0} prefix={<TeamOutlined />} /></Card>
+    <Card size="small"><Statistic title="Presentes" value={stats.presentes ?? 0} prefix={<CheckCircleOutlined className="text-green-600" />} /></Card>
+    <Card size="small"><Statistic title="Faltas" value={stats.faltas ?? 0} prefix={<ExclamationCircleOutlined className="text-red-500" />} /></Card>
+    <Card size="small"><Statistic title="Tardanzas computables" value={stats.tardanzas ?? 0} prefix={<ClockCircleOutlined className="text-amber-500" />} /></Card>
+    <Card size="small"><Statistic title="Trabajo remoto" value={stats.home_office ?? 0} prefix={<TeamOutlined className="text-blue-500" />} /></Card>
+    <Card size="small"><Statistic title="Incidencias pendientes" value={stats.incidencias_pendientes ?? 0} prefix={<ExclamationCircleOutlined className="text-rose-500" />} /></Card>
+    <Card size="small"><Statistic title="Horas extra observadas" value={duracion(stats.minutos_extra_observados)} prefix={<ClockCircleOutlined className="text-violet-500" />} /></Card>
+  </div>;
 
   const asistenciaDiaria = <Card styles={{ body: { padding: 0 } }}><Table size="small" rowKey="id" columns={columnasResumen} dataSource={resultados} loading={loading} scroll={{ x: 1000 }} pagination={{ pageSize: 20, size: 'small' }} locale={{ emptyText: <Empty description="No hay jornadas procesadas en este período" /> }} /></Card>;
 
@@ -1353,6 +1318,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
     ].map(([titulo, valor, color, fondo, icono]) => <div className="flex h-[58px] min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:border-slate-300" key={titulo}><div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm ${fondo} ${color}`}>{icono}</div><div className="min-w-0"><div className={`text-[15px] font-semibold leading-[18px] tabular-nums ${color}`}>{valor ?? 0}</div><Text type="secondary" className="block truncate text-[11px] leading-4">{titulo}</Text></div></div>)}</div>
     <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1">
       <Input size="middle" prefix={<SearchOutlined />} placeholder="Buscar nombre, documento, legajo..." value={busqueda} onChange={(event) => setBusqueda(event.target.value)} className="min-w-72 flex-1" allowClear />
+      <EmpresaActivaFiltro user={user} onUserRefresh={onUserRefresh} />
       <Select size="middle" allowClear placeholder="Sede" value={filtroSede} onChange={setFiltroSede} options={opcionesSede} className="w-32 shrink-0" />
       <Select size="middle" allowClear placeholder="Área" value={filtroArea} onChange={setFiltroArea} options={opcionesArea} className="w-32 shrink-0" />
       <Select size="middle" value={filtroPreparacion} onChange={setFiltroPreparacion} className="w-40 shrink-0" options={[{ value: 'todos', label: 'Todos' }, { value: 'listos', label: 'Listos' }, { value: 'sin_horario', label: 'Sin horario' }, { value: 'sin_calendario', label: 'Sin calendario' }, { value: 'sin_biometrico', label: 'Sin ID biométrico' }]} />
@@ -1387,41 +1353,18 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
     ]} pagination={{ pageSize: 10 }} /></Card></div>}
   </div>;
   const permisosFiltrados = estadoPermiso === 'todos' ? permisos : permisos.filter((permiso) => permiso.estado === estadoPermiso);
-  const conteoPermisos = (estado) => (estado === 'todos' ? permisos.length : permisos.filter((p) => p.estado === estado).length);
-  const rangoFechas = (row) => {
-    const inicio = diaDe(row.fecha_inicio);
-    const fin = diaDe(row.fecha_fin);
-    return inicio.isSame(fin, 'day') ? inicio.format('DD MMM').replace('.', '') : `${inicio.format('DD')}–${fin.format('DD MMM').replace('.', '')}`;
-  };
-  const diasPermiso = (row) => diaDe(row.fecha_fin).diff(diaDe(row.fecha_inicio), 'day') + 1;
-  const tituloPermisos = {
-    pendiente: ['Pendientes de respuesta', 'Ordenadas por fecha de inicio'],
-    aprobado: ['Aprobadas', 'Ya se reflejan en la asistencia del colaborador'],
-    rechazado: ['Rechazadas', 'No afectan la asistencia'],
-    todos: ['Todas las solicitudes', 'Permisos del rango elegido'],
-  }[estadoPermiso] ?? ['Solicitudes', ''];
-  const vistaPermisos = <div className="space-y-3">
-    <Chips
-      valor={estadoPermiso}
-      onCambio={setEstadoPermiso}
-      opciones={[['pendiente', 'Pendientes'], ['aprobado', 'Aprobadas'], ['rechazado', 'Rechazadas'], ['todos', 'Todas']].map(([value, label]) => ({ value, label: `${label} · ${conteoPermisos(value)}` }))}
-    />
-    <section className="overflow-hidden rounded-lg border border-gray-300 bg-white">
-      <header className="px-3.5 py-3">
-        <h2 className="text-[15px] leading-[23px] font-bold text-gray-900">{tituloPermisos[0]}</h2>
-        <p className="text-xs leading-4 text-gray-700">{tituloPermisos[1]}</p>
-      </header>
-      <Table size="small" rowKey="id" dataSource={[...permisosFiltrados].sort((a, b) => String(a.fecha_inicio).localeCompare(String(b.fecha_inicio)))} columns={[
-        { title: 'Colaborador', dataIndex: ['colaborador', 'nombre_completo'], render: (value, row) => <div><div className="text-sm font-medium text-gray-900">{value}</div><div className="text-xs text-gray-700">{row.colaborador.legajo} · {row.colaborador.area ?? 'Sin área'}</div></div> },
-        { title: 'Tipo', dataIndex: 'tipo', width: 150, render: (value) => <span className="capitalize">{value.replaceAll('_', ' ')}</span> },
-        { title: 'Fechas', width: 110, render: (_, row) => rangoFechas(row) },
-        { title: 'Días', width: 60, align: 'right', render: (_, row) => diasPermiso(row) },
-        { title: 'Motivo', dataIndex: 'motivo', ellipsis: true },
-        { title: 'Origen', dataIndex: 'origen', width: 130, render: (value) => (value === 'portal' ? <Insignia tono="info">Portal gerencia</Insignia> : 'RR. HH.') },
-        { title: 'Estado', dataIndex: 'estado', width: 110, render: (value) => <Insignia tono={value === 'aprobado' ? 'success' : value === 'rechazado' ? 'danger' : 'warning'}>{value === 'aprobado' ? 'Aprobada' : value === 'rechazado' ? 'Rechazada' : 'Pendiente'}</Insignia> },
-        { title: <span className="sr-only">Acciones</span>, width: 190, align: 'right', render: (_, row) => (row.estado === 'pendiente' && puedeGestionarPermisos ? <Space size={8}><Button type="link" size="small" onClick={() => solicitarDecision('Rechazar permiso', `/asistencia/permisos/${row.id}`, 'rechazar')}>Rechazar</Button><Button type="primary" size="small" onClick={() => solicitarDecision('Aprobar permiso', `/asistencia/permisos/${row.id}`, 'aprobar')}>Aprobar</Button></Space> : null) },
-      ]} pagination={{ pageSize: 15, size: 'small', hideOnSinglePage: true }} locale={{ emptyText: <Empty image={<SafetyCertificateOutlined className="text-4xl text-slate-300" />} description="No hay solicitudes en este estado" /> }} />
-    </section>
+  const vistaPermisos = <div className="space-y-4">
+    <div className="flex items-end gap-3"><div><Text type="secondary" className="mb-1 block text-xs">Estado</Text><Select value={estadoPermiso} onChange={setEstadoPermiso} className="w-44" options={[{ value: 'todos', label: 'Todos' }, { value: 'aprobado', label: 'Aprobados' }, { value: 'pendiente', label: 'Pendientes' }, { value: 'rechazado', label: 'Rechazados' }]} /></div>{puedeGestionarPermisos && <Button type="primary" icon={<PlusOutlined />} onClick={() => setPermisoModalOpen(true)}>Nuevo permiso</Button>}</div>
+    <Card styles={{ body: { padding: 0 } }}><Table size="small" rowKey="id" dataSource={permisosFiltrados} columns={[
+      { title: 'Colaborador', dataIndex: ['colaborador', 'nombre_completo'], render: (value, row) => <div><div className="font-medium">{value}</div><Text type="secondary" className="text-xs">{row.colaborador.legajo} · {row.colaborador.area ?? 'Sin área'}</Text></div> },
+      { title: 'Tipo', dataIndex: 'tipo', render: (value) => value.replaceAll('_', ' ') },
+      { title: 'Fecha inicio', dataIndex: 'fecha_inicio', render: (value) => diaDe(value).format('DD/MM/YYYY') },
+      { title: 'Fecha fin', dataIndex: 'fecha_fin', render: (value) => diaDe(value).format('DD/MM/YYYY') },
+      { title: 'Motivo', dataIndex: 'motivo', ellipsis: true },
+      { title: 'Estado', dataIndex: 'estado', width: 110, render: (value) => <Tag color={value === 'aprobado' ? 'green' : value === 'rechazado' ? 'red' : 'gold'}>{value}</Tag> },
+      { title: 'Origen', dataIndex: 'origen', width: 110, render: (value) => (value === 'portal' ? <Tag color="blue">Portal gerencia</Tag> : 'RR. HH.') },
+      { title: 'Acciones', width: 160, render: (_, row) => row.estado === 'pendiente' && puedeGestionarPermisos ? <Space size={2}><Button type="link" size="small" onClick={() => solicitarDecision('Aprobar permiso', `/asistencia/permisos/${row.id}`, 'aprobar')}>Aprobar</Button><Button type="link" size="small" danger onClick={() => solicitarDecision('Rechazar permiso', `/asistencia/permisos/${row.id}`, 'rechazar')}>Rechazar</Button></Space> : '—' },
+    ]} pagination={{ pageSize: 15 }} locale={{ emptyText: <Empty image={<SafetyCertificateOutlined className="text-4xl text-slate-300" />} description="No hay permisos registrados" /> }} /></Card>
   </div>;
   const solicitudesFiltradas = estadoSolicitud === 'todos' ? solicitudesArea : solicitudesArea.filter((item) => item.estado === estadoSolicitud);
   const vistaGestionesArea = <div className="space-y-4">
@@ -1565,6 +1508,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
 
   const vistaHorasExtra = <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
+      <EmpresaActivaFiltro user={user} onUserRefresh={onUserRefresh} />
       <Select
         allowClear
         showSearch
@@ -1653,25 +1597,17 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
     { title: 'Estado', dataIndex: 'estado', render: (value, row) => <Space size={4}><Tag color={value === 'abierto' ? 'green' : value === 'cerrado' ? 'gold' : 'blue'}>{value.replaceAll('_', ' ')}</Tag>{row.cobertura_estado === 'en_proceso' && <Tag icon={<ReloadOutlined spin />} color="processing">verificando cobertura</Tag>}</Space> },
     { title: 'Acciones', width: 340, render: (_, row) => puedeGestionarPeriodos ? <Space size={3}>{row.estado === 'abierto' && <><Button size="small" loading={coberturaEnProceso[row.id]} disabled={coberturaEnProceso[row.id]} onClick={() => handleVerificarPeriodo(row)}>Verificar asistencia</Button><Button size="small" loading={coberturaEnProceso[row.id]} disabled={coberturaEnProceso[row.id]} onClick={() => handleCerrarPeriodo(row)}>Cerrar</Button></>}{row.estado === 'cerrado' && <><Button size="small" type="primary" onClick={() => solicitarDecision('Enviar período a Nómina', `/asistencia/periodos/${row.id}`, 'enviar_nomina')}>Enviar a Nómina</Button><Button size="small" onClick={() => solicitarDecision('Reabrir período', `/asistencia/periodos/${row.id}`, 'reabrir')}>Reabrir</Button></>}</Space> : '—' },
   ]} pagination={{ pageSize: 15, size: 'small' }} /></Card></div>;
-  // Figma (24:1097, 4:139, 24:1448): cinco pestañas. Cada una agrupa vistas
-  // existentes, que se eligen con chips; activeTab sigue siendo la vista, así
-  // que los accesos directos (setActiveTab('incidencias'), etc.) no cambian.
-  const pendientesHorasExtra = horasExtra.filter((h) => h.estado === 'pendiente' || h.estado === 'aprobado_gerencia').length;
-  const pendientesSolicitudes = permisos.filter((p) => p.estado === 'pendiente').length
-    + solicitudesArea.filter((g) => String(g.estado).includes('pendiente')).length;
-  const VISTAS = {
-    resumen: { label: 'Resumen', children: resumen },
-    incidencias: { label: `Por revisar · ${stats.incidencias_pendientes ?? 0}`, children: vistaIncidencias },
-    colaboradores: { label: 'Equipo', children: vistaColaboradores },
-    'horas-extra': { label: `Horas extra · ${pendientesHorasExtra}`, children: vistaHorasExtra },
-    diaria: { label: 'Jornadas', children: asistenciaDiaria },
-    permisos: { label: 'Permisos', children: vistaPermisos },
-    'gestiones-area': { label: 'Gestiones del área', children: vistaGestionesArea },
-    importar: { label: 'Importar', children: importar },
-    importaciones: { label: 'Historial de importaciones', children: vistaImportaciones },
-    periodos: { label: 'Períodos', children: vistaPeriodos },
-    planificacion: {
-      label: 'Planificación de rotativos',
+  const tabs = [
+    { key: 'resumen', label: 'Resumen', icon: <TeamOutlined />, children: resumen }, { key: 'colaboradores', label: 'Colaboradores', icon: <TeamOutlined />, children: vistaColaboradores },
+    { key: 'importar', label: 'Importar marcaciones', icon: <UploadOutlined />, children: importar }, { key: 'diaria', label: 'Asistencia diaria', icon: <CalendarOutlined />, children: asistenciaDiaria },
+    { key: 'incidencias', label: 'Incidencias', icon: <ExclamationCircleOutlined />, children: vistaIncidencias },
+    { key: 'horas-extra', label: 'Horas extra', icon: <ClockCircleOutlined />, children: vistaHorasExtra },
+    { key: 'permisos', label: 'Permisos', icon: <SafetyCertificateOutlined />, children: vistaPermisos },
+    { key: 'importaciones', label: 'Importaciones', icon: <FolderOpenOutlined />, children: vistaImportaciones },
+    { key: 'periodos', label: 'Períodos', icon: <CalendarOutlined />, children: vistaPeriodos },
+    { key: 'gestiones-area', label: 'Gestiones del área', icon: <UsergroupAddOutlined />, children: vistaGestionesArea },
+    {
+      key: 'planificacion', label: 'Planificación', icon: <ScheduleOutlined />,
       children: <PlanificacionRotativos
         puedeEditar={puedeResolverIncidencias}
         onAbrirIncidencia={(_incidenciaId, colaboradorId) => {
@@ -1681,17 +1617,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
         }}
       />,
     },
-  };
-  const GRUPOS = [
-    { key: 'resumen', label: 'Resumen', vistas: ['resumen'] },
-    { key: 'revision', label: 'Revisión del equipo', vistas: ['incidencias', 'colaboradores', 'horas-extra', 'diaria'], contador: stats.incidencias_pendientes },
-    { key: 'solicitudes', label: 'Solicitudes', vistas: ['permisos', 'gestiones-area'], contador: pendientesSolicitudes },
-    { key: 'marcaciones', label: 'Marcaciones', vistas: ['importar', 'importaciones'] },
-    { key: 'turnos', label: 'Turnos y periodos', vistas: ['periodos', 'planificacion'] },
   ];
-  const vistaActual = VISTAS[activeTab] ? activeTab : 'resumen';
-  const grupoActual = GRUPOS.find((g) => g.vistas.includes(vistaActual)) ?? GRUPOS[0];
-  const mesTitulo = rango[1].format('MMMM YYYY').replace(/^./, (c) => c.toUpperCase());
 
   if (colaboradorId) return <>
     <PerfilAsistencia colaborador={perfil} loading={loading} onVolver={onVolver} onReprocesar={confirmarReproceso} reprocesando={reprocesando} puedeRestablecer={puedeRestablecer} onReprocesarDia={reprocesarDia} reprocesandoDia={reprocesandoDia} onCorregirDia={corregirDia} corrigiendoDia={corrigiendoDia} puedeResolverIncidencias={puedeResolverIncidencias} accionesIncidencia={accionesIncidencia} />
@@ -1705,38 +1631,7 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
     />
   </>;
 
-  return <ConfigProvider theme={TEMA_ASISTENCIAS}><div className="space-y-4 font-manrope [&_.ant-table-thead_th]:!text-xs [&_.ant-table-thead_th]:!font-medium [&_.ant-table-thead_th]:!uppercase">
-    <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
-      <div className="min-w-0">
-        <p className="text-xs leading-4 font-medium text-gray-700">
-          {grupoActual.key === 'resumen' ? 'Asistencias' : <><button type="button" className="cursor-pointer hover:underline" onClick={() => setActiveTab('resumen')}>Asistencias</button> <RightOutlined className="text-[10px]" /> {grupoActual.label}</>}
-        </p>
-        <h1 className="text-[22px] leading-[30px] font-bold text-gray-900 sm:text-[26px] sm:leading-[34px]">
-          {grupoActual.key === 'resumen' ? 'Asistencias' : grupoActual.label} · {mesTitulo}
-        </h1>
-      </div>
-      <Space wrap>
-        <RangePicker value={rango} allowClear={false} format="DD/MM/YYYY" onChange={(value) => value && setRango(value)} />
-        {activeTab !== 'horas-extra' && <Button icon={<FileExcelOutlined />} onClick={() => setReporteModalOpen(true)}>{colaboradoresSeleccionados.length > 0 ? `Descargar reporte (${colaboradoresSeleccionados.length})` : 'Descargar reporte'}</Button>}
-        {puedeProcesar && <ReprocesarDropdown onReprocesar={confirmarReproceso} reprocesando={reprocesando} puedeRestablecer={puedeRestablecer} />}
-        {grupoActual.key === 'solicitudes'
-          ? (puedeGestionarPermisos && <Button type="primary" onClick={() => setPermisoModalOpen(true)}>Registrar solicitud</Button>)
-          : grupoActual.key !== 'marcaciones' && <Button onClick={() => setActiveTab('importar')}>Importar marcaciones</Button>}
-      </Space>
-    </div>
-    <Tabs
-      activeKey={grupoActual.key}
-      onChange={(clave) => setActiveTab(GRUPOS.find((g) => g.key === clave).vistas[0])}
-      items={GRUPOS.map((g) => ({
-        key: g.key,
-        label: <span className="flex items-center gap-2">{g.label}{g.contador > 0 && <span className="rounded-md bg-gray-100 px-1.5 text-xs leading-5 font-medium text-gray-700">{g.contador}</span>}</span>,
-      }))}
-      className="[&_.ant-tabs-nav]:!mb-0"
-    />
-    {grupoActual.vistas.length > 1 && (
-      <Chips valor={vistaActual} onCambio={setActiveTab} opciones={grupoActual.vistas.map((v) => ({ value: v, label: VISTAS[v].label }))} />
-    )}
-    {VISTAS[vistaActual].children}
+  return <div className="space-y-4"><div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end"><div><Title level={3} className="!mb-1">Gestión de asistencias</Title><Text type="secondary">Control diario de {user?.empresa?.nombre_comercial ?? 'la empresa activa'}</Text></div><Space wrap><RangePicker value={rango} allowClear={false} format="DD/MM/YYYY" onChange={(value) => value && setRango(value)} />{activeTab !== 'horas-extra' && <Button icon={<FileExcelOutlined />} onClick={() => setReporteModalOpen(true)}>{colaboradoresSeleccionados.length > 0 ? `Descargar reporte (${colaboradoresSeleccionados.length})` : 'Descargar reporte'}</Button>}{puedeProcesar && <ReprocesarDropdown onReprocesar={confirmarReproceso} reprocesando={reprocesando} puedeRestablecer={puedeRestablecer} />}</Space></div><Tabs activeKey={activeTab} onChange={setActiveTab} items={tabs} />
     <Modal title="Descargar reporte de asistencias" open={reporteModalOpen} onCancel={() => setReporteModalOpen(false)} onOk={exportarReporte} okText="Descargar Excel" okButtonProps={{ loading: exportandoReporte || tiposReporte.length === 0 }}>
       <div className="space-y-3">
         <Text>Conceptos del reporte</Text>
@@ -1815,5 +1710,5 @@ export default function GestionAsistencias({ user, onUserRefresh, colaboradorId,
       onSubmit={resolverConPermiso}
       submitting={resolviendoConPermiso}
     />
-  </div></ConfigProvider>;
+  </div>;
 }

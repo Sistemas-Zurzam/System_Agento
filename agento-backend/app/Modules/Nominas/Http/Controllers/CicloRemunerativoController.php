@@ -14,9 +14,6 @@ use App\Modules\Nominas\Application\AfpNet\AfpNetExportService;
 use App\Modules\Nominas\Application\AfpNet\AfpNetValidator;
 use App\Modules\Nominas\Application\BbvaNetCash\BbvaNetCashExportService;
 use App\Modules\Nominas\Application\BbvaNetCash\BbvaNetCashValidator;
-use App\Modules\Nominas\Application\CiclosPorEmpresa\CiclosPorEmpresa;
-use App\Modules\Nominas\Application\ConceptosPeriodo\ImportarConceptosPeriodo;
-use Illuminate\Validation\ValidationException;
 use App\Modules\Nominas\Application\Plame\PlameExportService;
 use App\Modules\Nominas\Application\Plame\PlameValidator;
 use App\Modules\Nominas\Application\ReporteEjecutivo\ConceptosEfectivosPorBoleta;
@@ -31,7 +28,6 @@ use App\Modules\Nominas\Http\Resources\CicloRemunerativoResource;
 use App\Modules\Nominas\Http\Resources\ColaboradorConceptoPeriodoResource;
 use App\Modules\Nominas\Http\Resources\IncidenciaPendienteResource;
 use App\Modules\Nominas\Infrastructure\Plame\Export\PlameZipBuilder;
-use App\Modules\Nominas\Infrastructure\PlanillaCiclo\Export\PlanillaCicloExcelExporter;
 use App\Modules\Nominas\Infrastructure\PlanillaPagada\Export\PlanillaPagadaExcelExporter;
 use App\Modules\Nominas\Infrastructure\ReporteEjecutivo\Export\ReporteEjecutivoRemuneracionesExcelExporter;
 use App\Modules\Nominas\Models\Boleta;
@@ -48,7 +44,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -94,51 +89,6 @@ class CicloRemunerativoController extends Controller
         return response()->json([
             ...$this->resumenContable->consolidar($empresaIds, $datos['periodo'], $estado, $categoria),
             'cargos' => $this->resumenContable->cargos($empresaIds, $datos['periodo'], $estado, $categoria),
-        ]);
-    }
-
-    /**
-     * "Excel de la planilla" (menú Exportar): detalle por colaborador y
-     * concepto de las boletas vigentes, desde que el ciclo está calculado.
-     */
-    public function exportarPlanillaExcel(Request $request, CicloRemunerativo $ciclo): Response
-    {
-        $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);
-
-        $boletas = $ciclo->boletas()
-            ->where('es_version_vigente', true)
-            ->with([
-                'conceptos.concepto:id,codigo,nombre',
-                'colaborador:id,nombres,apellidos,numero_documento,cargo,area_id',
-            ])
-            ->get()
-            ->sortBy(fn ($boleta) => mb_strtolower(trim(($boleta->colaborador?->apellidos ?? '').' '.($boleta->colaborador?->nombres ?? ''))))
-            ->values();
-
-        abort_if($boletas->isEmpty(), 422, 'El ciclo todavía no tiene boletas calculadas.');
-
-        // Nombres de área por consulta directa: el ciclo puede ser de otra
-        // empresa autorizada y Area tiene EmpresaScope (sin withoutGlobalScope).
-        $areas = DB::table('areas')
-            ->where('empresa_id', $ciclo->empresa_id)
-            ->whereIn('id', $boletas->pluck('colaborador.area_id')->filter()->unique()->all())
-            ->pluck('nombre', 'id')
-            ->all();
-
-        $contenido = PlanillaCicloExcelExporter::generar($ciclo->loadMissing('empresa'), $boletas, $areas);
-        $nombre = sprintf('planilla_%s_%s.xlsx', Str::slug($empresa->nombre_comercial), $ciclo->fecha_inicio->format('Y_m'));
-
-        Log::info('planilla_ciclo.excel_exportado', [
-            'usuario_id' => $request->user('api')->id,
-            'empresa_id' => $empresa->id,
-            'ciclo_id' => $ciclo->id,
-            'boletas' => $boletas->count(),
-        ]);
-
-        return response($contenido, 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="'.$nombre.'"',
-            'Content-Length' => (string) strlen($contenido),
         ]);
     }
 
@@ -372,51 +322,6 @@ class CicloRemunerativoController extends Controller
         return new CicloRemunerativoResource($ciclo);
     }
 
-    /**
-     * Ciclos › Por empresa: cada empresa autorizada con su ciclo del mes
-     * (estado, avance, boletas) o la falta de él.
-     */
-    public function porEmpresa(Request $request, CiclosPorEmpresa $porEmpresa): JsonResponse
-    {
-        $datos = $request->validate([
-            'periodo' => ['required', 'date_format:Y-m'],
-        ]);
-
-        return response()->json($porEmpresa->delPeriodo($this->empresaIdsAutorizadas($request), $datos['periodo']));
-    }
-
-    /**
-     * Genera un ciclo por empresa con las mismas fechas (todo o nada). Corte
-     * de asistencia dentro del período y pago no antes del fin.
-     */
-    public function generarPorEmpresa(Request $request, CiclosPorEmpresa $porEmpresa): JsonResponse
-    {
-        $datos = $request->validate([
-            'empresa_ids' => ['required', 'array', 'min:1', 'max:50'],
-            'empresa_ids.*' => ['integer', 'distinct'],
-            'nombre' => ['required', 'string', 'max:255'],
-            'periodicidad' => ['nullable', 'in:mensual'],
-            'fecha_inicio' => ['required', 'date'],
-            'fecha_fin' => ['required', 'date', 'after:fecha_inicio'],
-            'fecha_corte_asistencia' => ['required', 'date', 'after_or_equal:fecha_inicio', 'before_or_equal:fecha_fin'],
-            'fecha_pago' => ['required', 'date', 'after_or_equal:fecha_fin'],
-        ], [
-            'fecha_fin.after' => 'La fecha de fin debe ser posterior a la de inicio.',
-            'fecha_corte_asistencia.after_or_equal' => 'El corte de asistencia debe estar dentro del período.',
-            'fecha_corte_asistencia.before_or_equal' => 'El corte de asistencia debe estar dentro del período.',
-            'fecha_pago.after_or_equal' => 'La fecha de pago no puede ser anterior al fin del período.',
-        ]);
-
-        $ciclos = $porEmpresa->generar(
-            $request->user('api'),
-            array_map('intval', $datos['empresa_ids']),
-            collect($datos)->except('empresa_ids')->all(),
-        );
-
-        return CicloRemunerativoResource::collection(collect($ciclos)->each->load('empresa:id,nombre_comercial'))
-            ->response()->setStatusCode(201);
-    }
-
     public function actualizar(Request $request, CicloRemunerativo $ciclo): CicloRemunerativoResource
     {
         $datos = $request->validate([
@@ -538,36 +443,6 @@ class CicloRemunerativoController extends Controller
         );
     }
 
-    /** Plantilla Excel para cargar bonos, comisiones, descuentos y reintegros del ciclo. */
-    public function plantillaConceptos(Request $request, CicloRemunerativo $ciclo, ImportarConceptosPeriodo $importar): BinaryFileResponse
-    {
-        $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);
-        $nombre = 'conceptos_'.Str::slug($ciclo->nombre ?: 'ciclo').'.xlsx';
-
-        return response()->download($importar->plantilla($empresa, $ciclo), $nombre)->deleteFileAfterSend();
-    }
-
-    /** Valida (aplicar=false) o registra todo el Excel (aplicar=true, todo o nada). */
-    public function importarConceptos(Request $request, CicloRemunerativo $ciclo, ImportarConceptosPeriodo $importar): JsonResponse
-    {
-        // Primero la empresa: un ciclo ajeno responde 403/404 antes que 422.
-        $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);
-        $request->validate([
-            'archivo' => ['required', 'file', 'mimes:xlsx', 'max:5120'],
-            'aplicar' => ['sometimes', 'boolean'],
-        ]);
-        $ruta = $request->file('archivo')->getRealPath();
-        try {
-            $resultado = $request->boolean('aplicar')
-                ? $importar->aplicar($empresa, $ciclo, $ruta, $request->user('api')->id)
-                : $importar->validar($empresa, $ciclo, $ruta);
-        } catch (\PhpOffice\PhpSpreadsheet\Exception) {
-            throw ValidationException::withMessages(['archivo' => 'No se pudo leer el Excel. Usa la plantilla descargada.']);
-        }
-
-        return response()->json(['data' => $resultado], $request->boolean('aplicar') ? 201 : 200);
-    }
-
     public function registrarConcepto(Request $request, CicloRemunerativo $ciclo, Colaborador $colaborador): ColaboradorConceptoPeriodoResource
     {
         // BONIFICACION/BONO_NO_REMUNERATIVO son demasiado genéricos para
@@ -588,7 +463,6 @@ class CicloRemunerativoController extends Controller
             ],
             'monto' => ['required', 'numeric', 'min:0.01'],
             'motivo' => ['nullable', 'string', 'max:255'],
-            'periodo_origen' => ['nullable', 'date_format:Y-m'],
         ]);
 
         $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);
@@ -612,7 +486,6 @@ class CicloRemunerativoController extends Controller
             ],
             'monto' => ['required', 'numeric', 'min:0.01'],
             'motivo' => ['nullable', 'string', 'max:255'],
-            'periodo_origen' => ['nullable', 'date_format:Y-m'],
         ]);
 
         $empresa = $this->empresaAutorizadaDelCiclo($request, $ciclo);

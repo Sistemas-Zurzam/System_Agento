@@ -1,93 +1,85 @@
 import {
-  ClockCircleFilled,
+  BarChartOutlined,
+  ClockCircleOutlined,
+  MessageOutlined,
   CustomerServiceOutlined,
   FileDoneOutlined,
-  HomeFilled,
-  MessageFilled,
   ScanOutlined,
-  SettingFilled,
+  SettingOutlined,
   TeamOutlined,
-  UserOutlined,
+  UserSwitchOutlined,
+  WalletOutlined,
 } from '@ant-design/icons';
 import { ConfigProvider, Layout, Menu } from 'antd';
 import { useMemo } from 'react';
-import agentoLogo from '../../assets/agento-logo-sidebar-blanco.svg';
+import agentoLogo from '../../assets/agento-logo.png';
+import EmpresaActivaFiltro from '../../modules/configuracion/components/EmpresaActivaFiltro';
 import FileInvoiceDollarIcon from '../icons/FileInvoiceDollarIcon';
 
 const { Sider } = Layout;
 
 /**
- * Menú lateral según Figma «App sidebar» (Rediseño 2026): fondo nav,
- * secciones NÓMINA / TALENTO Y CLIENTES / SISTEMA y contadores de
- * pendientes. Regla del diseño: sin opciones deshabilitadas ni
- * «próximamente»; lo que el usuario no puede usar no se muestra.
- *
- * Gestión de horarios no tiene entrada propia: es un botón dentro de
- * Personas. El kiosco de Control de acceso (`/control-acceso`) es una
- * pantalla aparte sin layout: se abre con navegación real de página (ver el
- * onClick del Menu).
- *
- * El cambio de empresa activa vive en el encabezado (contexto único).
+ * "Gestión de personas" ya tiene una funcionalidad real parcial (el botón
+ * "Gestión de horarios" dentro de ella, ver GestionPersonas.jsx) — por eso
+ * se habilita para cualquiera con el permiso horarios.ver, no solo para
+ * isAdmin. Gestión de horarios NO tiene su propia entrada de sidebar a
+ * propósito: en Agento (como en la referencia) es un botón dentro de
+ * Gestión de personas, no un módulo aparte. "Gestión de remuneraciones" ya
+ * tiene motor de cálculo y UI real (ver GestionRemuneraciones.jsx) — se
+ * habilita con el permiso nominas.ver.
  */
+function buildMenuItems(isAdmin, puedeVerHorarios, puedeVerAsistencia, puedeVerNominas, puedeControlAcceso, permisosSeleccion, permisosCrm) {
+  const principal = [];
 
-const ESTILO_CONTADOR = {
-  suave: 'text-agento-nav-section',
-  activo: 'bg-white text-agento-blue',
-  alerta: 'bg-red-600 text-white',
-};
-
-function Etiqueta({ texto, contador, tono = 'suave' }) {
-  if (!contador) return texto;
-  return (
-    <span className="flex items-center gap-2">
-      <span className="flex-1 truncate">{texto}</span>
-      <span className={`rounded-md px-1.5 py-px text-xs leading-4 font-medium ${ESTILO_CONTADOR[tono]}`}>
-        {contador}
-      </span>
-    </span>
-  );
-}
-
-function buildMenuItems({ isAdmin, puede, permisosSeleccion, permisosCrm, contadores, selectedKey }) {
-  const tono = (key, base = 'suave') => (selectedKey === key ? 'activo' : base);
-  const items = [
-    {
-      key: 'inicio',
-      icon: <HomeFilled />,
-      label: <Etiqueta texto="Inicio" contador={contadores?.inicio} tono={tono('inicio', 'alerta')} />,
-    },
-  ];
-
-  const nomina = [];
-  if (isAdmin || puede.horarios || puede.nominas) {
-    nomina.push({ key: 'nominas-personas', icon: <TeamOutlined />, label: 'Personas' });
-  }
-  if (isAdmin || puede.asistencia) {
-    nomina.push({
-      key: 'nominas-asistencias',
-      icon: <ClockCircleFilled />,
-      label: <Etiqueta texto="Asistencias" contador={contadores?.asistencias} tono={tono('nominas-asistencias')} />,
+  // El kiosco (`/control-acceso`) es una pantalla aparte, sin sidebar/header
+  // (ver App.jsx) — este ítem hace una navegación real de página (no el
+  // `navigate()` interno de AppLayout, que solo hace pushState y no
+  // desmonta AppLayout), ver el onClick del Menu más abajo. Es el único
+  // punto de entrada dentro de la app para un usuario con permiso
+  // `control_acceso.marcar` (rol Vigilancia u otro) — antes no existía
+  // ninguno, había que escribir la URL a mano.
+  if (puedeControlAcceso) {
+    principal.push({
+      key: 'control-acceso',
+      icon: <ScanOutlined />,
+      label: 'Control de Acceso',
     });
   }
-  if (isAdmin || puede.nominas) {
-    nomina.push(
-      {
-        key: 'nominas-remuneraciones',
-        icon: <FileInvoiceDollarIcon />,
-        label: <Etiqueta texto="Remuneraciones" contador={contadores?.remuneraciones} tono={tono('nominas-remuneraciones')} />,
-      },
-      { key: 'nominas-liquidaciones', icon: <FileDoneOutlined />, label: 'Liquidaciones' },
-    );
-  }
-  if (puede.controlAcceso) {
-    nomina.push({ key: 'control-acceso', icon: <ScanOutlined />, label: 'Control de acceso' });
-  }
-  if (nomina.length > 0) {
-    items.push({ key: 'grupo-nomina', type: 'group', label: 'Nómina', children: nomina });
+
+  if (isAdmin || puedeVerHorarios || puedeVerNominas) {
+    principal.push({
+      key: 'nominas',
+      icon: <FileInvoiceDollarIcon />,
+      label: 'Nóminas',
+      children: [
+        {
+          key: 'nominas-personas',
+          icon: <TeamOutlined />,
+          label: 'Gestión de personas',
+        },
+        {
+          key: 'nominas-remuneraciones',
+          icon: <WalletOutlined />,
+          label: 'Gestión de remuneraciones',
+          disabled: !isAdmin && !puedeVerNominas,
+        },
+        {
+          key: 'nominas-asistencias',
+          icon: <ClockCircleOutlined />,
+          label: 'Gestión de asistencias',
+          disabled: !isAdmin && !puedeVerAsistencia,
+        },
+        {
+          key: 'nominas-liquidaciones',
+          icon: <FileDoneOutlined />,
+          label: 'Liquidaciones',
+          disabled: !isAdmin && !puedeVerNominas,
+        },
+      ],
+    });
   }
 
-  const talento = [];
-  // Selección y reclutamiento: cada vista aparece según los permisos
+  // Selección y reclutamiento: cada entrada aparece según los permisos
   // seleccion.* reales del usuario (el backend vuelve a validarlos).
   const seleccion = [
     { key: 'seleccion-dashboard', label: 'Dashboard', visible: permisosSeleccion.seguimiento || permisosSeleccion.algun },
@@ -100,80 +92,90 @@ function buildMenuItems({ isAdmin, puede, permisosSeleccion, permisosCrm, contad
     { key: 'seleccion-arco', label: 'Derechos ARCO', visible: permisosSeleccion.banco },
   ].filter((item) => isAdmin || item.visible).map(({ key, label }) => ({ key, label }));
 
-  // Sin el servicio de reclutamiento contratado por la empresa activa no hay
-  // destino al que ir (el backend responde 403), así que no se muestra.
-  if (seleccion.length > 0 && permisosSeleccion.servicioContratado) {
-    talento.push({ key: 'seleccion', icon: <UserOutlined />, label: 'Selección', children: seleccion });
+  // Sin el servicio de reclutamiento contratado por la empresa activa el
+  // ítem queda visible pero deshabilitado (el backend responde 403).
+  if (seleccion.length > 0) {
+    principal.push(permisosSeleccion.servicioContratado ? {
+      key: 'seleccion',
+      icon: <UserSwitchOutlined />,
+      label: 'Selección y reclutamiento',
+      children: seleccion,
+    } : {
+      key: 'seleccion',
+      icon: <UserSwitchOutlined />,
+      label: 'Selección (no contratado)',
+      disabled: true,
+    });
   }
 
+  // CRM: bandeja de conversaciones de WhatsApp y configuración de los canales (Meta). El backend
+  // vuelve a validar los permisos crm.*.
   const crm = [
     { key: 'crm-conversaciones', label: 'Conversaciones', visible: permisosCrm.conversaciones },
     { key: 'crm-canales', label: 'Canales de WhatsApp', visible: permisosCrm.canales },
   ].filter((item) => isAdmin || item.visible).map(({ key, label }) => ({ key, label }));
+
   if (crm.length > 0) {
-    talento.push({ key: 'crm', icon: <MessageFilled />, label: 'CRM', children: crm });
-  }
-  if (talento.length > 0) {
-    items.push({ key: 'grupo-talento', type: 'group', label: 'Talento y clientes', children: talento });
+    principal.push({ key: 'crm', icon: <MessageOutlined />, label: 'CRM', children: crm });
   }
 
-  // Configuración es una sola pantalla con pestañas internas. Soporte
-  // (gestión de tickets) es una vista de triage solo para administradores;
-  // crear un ticket está en el encabezado, para todos.
-  const sistema = [{ key: 'configuraciones-empresas', icon: <SettingFilled />, label: 'Configuración' }];
   if (isAdmin) {
-    sistema.push({ key: 'soporte-tickets', icon: <CustomerServiceOutlined />, label: 'Soporte' });
+    principal.push(
+      {
+        key: 'reportes',
+        icon: <BarChartOutlined />,
+        label: 'Reportes',
+        disabled: true,
+      },
+    );
   }
+
+  // Configuraciones es una única pantalla (Mi Perfil/Empresas/Usuarios y
+  // Roles/Permisos/Parámetros Remunerativos viven como pestañas internas de
+  // GestionEmpresas, no como secciones de sidebar separadas) — por eso es un
+  // ítem directo, sin submenú con un solo hijo ("Gestión de empresas" ya no
+  // tiene entrada propia).
+  const sistema = [
+    {
+      key: 'configuraciones-empresas',
+      icon: <SettingOutlined />,
+      label: 'Configuraciones',
+    },
+  ];
+
+  // La tabla de gestión de tickets es una vista de triage para quien
+  // resuelve soporte, no algo que un usuario normal necesite — crear un
+  // ticket es aparte (botón "Soporte" en el Header, visible para todos).
+  // Maqueta de UI únicamente, sin backend todavía.
+  if (isAdmin) {
+    sistema.push({
+      key: 'soporte-tickets',
+      icon: <CustomerServiceOutlined />,
+      label: 'Soporte',
+    });
+  }
+
+  const items = [];
+
+  if (principal.length > 0) {
+    items.push({ key: 'grupo-principal', type: 'group', label: 'Principal', children: principal });
+  }
+
   items.push({ key: 'grupo-sistema', type: 'group', label: 'Sistema', children: sistema });
 
   return items;
 }
 
-const TEMA_MENU = {
-  token: {
-    fontFamily: "'Manrope', system-ui, 'Segoe UI', Roboto, sans-serif",
-    colorText: '#c2daff',
-    colorIcon: '#c2daff',
-    colorIconHover: '#ffffff',
-  },
-  components: {
-    Menu: {
-      itemBg: 'transparent',
-      subMenuItemBg: 'transparent',
-      popupBg: '#001b38',
-      itemColor: '#c2daff',
-      itemHoverColor: '#ffffff',
-      itemHoverBg: 'rgba(255, 255, 255, 0.08)',
-      itemSelectedColor: '#ffffff',
-      itemSelectedBg: '#014693',
-      itemActiveBg: 'rgba(255, 255, 255, 0.08)',
-      groupTitleColor: '#6fa0e0',
-      groupTitleFontSize: 12,
-      itemBorderRadius: 6,
-      itemHeight: 36,
-      itemMarginBlock: 2,
-      itemMarginInline: 0,
-      itemPaddingInline: 12,
-      iconSize: 15,
-      iconMarginInlineEnd: 10,
-      fontSize: 14,
-    },
-  },
-};
-
-export default function Sidebar({ collapsed, onCollapse, selectedKey, onSelect, user, contadores }) {
+export default function Sidebar({ collapsed, onCollapse, selectedKey, onSelect, user, onUserRefresh }) {
   const isAdmin = user?.role === 'administrador';
+  const puedeVerHorarios = user?.permisos?.includes('horarios.ver');
+  const puedeVerAsistencia = user?.permisos?.includes('asistencia.ver');
+  const puedeVerNominas = user?.permisos?.includes('nominas.ver');
+  const puedeControlAcceso = user?.permisos?.includes('control_acceso.marcar');
   const permisos = user?.permisos;
   const servicioReclutamiento = Boolean(user?.empresa?.servicios?.reclutamiento);
-
   const menuItems = useMemo(() => {
     const p = (...claves) => claves.some((clave) => permisos?.includes(clave));
-    const puede = {
-      horarios: p('horarios.ver'),
-      asistencia: p('asistencia.ver'),
-      nominas: p('nominas.ver'),
-      controlAcceso: p('control_acceso.marcar'),
-    };
     const permisosSeleccion = {
       servicioContratado: servicioReclutamiento,
       algun: (permisos ?? []).some((clave) => clave.startsWith('seleccion.')),
@@ -188,8 +190,8 @@ export default function Sidebar({ collapsed, onCollapse, selectedKey, onSelect, 
       conversaciones: p('crm.conversaciones.ver', 'crm.conversaciones.responder'),
       canales: p('crm.canales.gestionar'),
     };
-    return buildMenuItems({ isAdmin, puede, permisosSeleccion, permisosCrm, contadores, selectedKey });
-  }, [isAdmin, permisos, servicioReclutamiento, contadores, selectedKey]);
+    return buildMenuItems(isAdmin, puedeVerHorarios, puedeVerAsistencia, puedeVerNominas, puedeControlAcceso, permisosSeleccion, permisosCrm);
+  }, [isAdmin, puedeVerHorarios, puedeVerAsistencia, puedeVerNominas, puedeControlAcceso, permisos, servicioReclutamiento]);
 
   return (
     <Sider
@@ -197,51 +199,138 @@ export default function Sidebar({ collapsed, onCollapse, selectedKey, onSelect, 
       collapsible
       collapsed={collapsed}
       onCollapse={onCollapse}
-      width={240}
+      width={264}
       breakpoint="lg"
       collapsedWidth={0}
       zeroWidthTriggerStyle={{ top: 12 }}
-      className="font-manrope"
-      style={{ background: '#001b38' }}
+      style={{ background: 'linear-gradient(165deg, #013063 0%, #001a3d 35%, #001225 100%)' }}
     >
-      <div className="px-[26px] pt-5 pb-4">
-        <img src={agentoLogo} alt="Agento" width="110.775" height="30" className="h-[30px] w-auto" />
+      <div className="flex items-center gap-2.5 overflow-hidden border-b border-white/10 px-4 py-5">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm">
+          <img
+            src={agentoLogo}
+            alt="Agento"
+            className="h-full w-full scale-125 object-cover"
+          />
+        </div>
+        {!collapsed && (
+          <span className="truncate text-lg font-semibold tracking-tight text-white">
+            Agento
+          </span>
+        )}
       </div>
 
-      {/* Tokens propios solo para este Menu (ConfigProvider anidado): fondo
-          transparente sobre el nav, texto nav y pastilla activa brand. */}
-      <ConfigProvider theme={TEMA_MENU}>
+      {/* Cambio de empresa activa: un solo selector para todo el panel. Solo se
+          dibuja si el usuario puede elegir entre más de una empresa. Tokens
+          propios para que el selector y su lista desplegable queden legibles
+          sobre el degradado oscuro. */}
+      {!collapsed && (
+        <ConfigProvider
+          theme={{
+            token: {
+              colorText: '#ffffff',
+              colorBgContainer: 'rgba(255, 255, 255, 0.08)',
+              colorBorder: 'rgba(255, 255, 255, 0.25)',
+              colorTextPlaceholder: 'rgba(255, 255, 255, 0.5)',
+              colorTextQuaternary: 'rgba(255, 255, 255, 0.6)',
+              colorTextDisabled: 'rgba(255, 255, 255, 0.45)',
+              colorBgElevated: '#0b2a52',
+            },
+            components: {
+              Select: {
+                optionSelectedBg: 'rgba(255, 255, 255, 0.15)',
+                optionActiveBg: 'rgba(255, 255, 255, 0.1)',
+                optionSelectedColor: '#ffffff',
+              },
+            },
+          }}
+        >
+          <div className="px-4 pt-3 empty:hidden">
+            <EmpresaActivaFiltro
+              user={user}
+              onUserRefresh={onUserRefresh}
+              className="w-full"
+              etiqueta="Empresa activa"
+              ocultarSiUnica
+            />
+          </div>
+        </ConfigProvider>
+      )}
+
+      {/* Tokens propios solo para este Menu (no globales): el fondo del
+          sidebar ya es el degradado de arriba, así que el Menu en sí debe
+          quedar transparente con texto claro — mismo mecanismo oficial de
+          ConfigProvider anidado, en vez de pelear con clases internas de
+          AntD (eso fue lo que causó el corte feo con theme="dark"). */}
+      <ConfigProvider
+        theme={{
+          token: {
+            colorText: 'rgba(255, 255, 255, 0.95)',
+            colorTextDescription: 'rgba(255, 255, 255, 0.6)',
+            colorTextDisabled: 'rgba(255, 255, 255, 0.25)',
+            colorIcon: 'rgba(255, 255, 255, 0.95)',
+            colorIconHover: '#ffffff',
+          },
+          components: {
+            Menu: {
+              itemBg: 'transparent',
+              subMenuItemBg: 'transparent',
+              itemColor: 'rgba(255, 255, 255, 0.95)',
+              itemHoverColor: '#ffffff',
+              itemHoverBg: 'rgba(255, 255, 255, 0.1)',
+              // Pill blanco de alto contraste para el ítem activo — mismo
+              // criterio que la referencia: un azul-sobre-azul se pierde,
+              // el blanco resalta de inmediato contra el degradado oscuro.
+              itemSelectedColor: '#014693',
+              itemSelectedBg: '#ffffff',
+              itemActiveBg: 'rgba(255, 255, 255, 0.1)',
+              // Debe verse claramente MÁS apagado que un ítem habilitado —
+              // si quedan parecidos, "Próximamente" deja de leerse como
+              // deshabilitado.
+              itemDisabledColor: 'rgba(255, 255, 255, 0.25)',
+              groupTitleColor: 'rgba(255, 255, 255, 0.4)',
+              groupTitleFontSize: 11,
+              itemBorderRadius: 10,
+              itemMarginBlock: 3,
+            },
+          },
+        }}
+      >
         <Menu
           mode="inline"
           selectedKeys={[selectedKey]}
           items={menuItems}
           onClick={({ key }) => {
+            // Navegación real de página, no el `navigate()` SPA de
+            // AppLayout — ver el comentario en buildMenuItems().
             if (key === 'control-acceso') {
               window.location.assign('/control-acceso');
               return;
             }
             onSelect(key);
           }}
-          style={{ borderInlineEnd: 'none', background: 'transparent' }}
-          className="agento-sidebar-menu px-3.5 pb-4"
+          style={{ borderInlineEnd: 'none', paddingTop: 8, background: 'transparent' }}
+          className="agento-sidebar-menu px-2"
         />
       </ConfigProvider>
 
-      {/* Títulos de sección en mayúsculas y estado activo en blanco aunque
-          algún elemento interno de AntD no tome los tokens. */}
+      {/* Red de seguridad: si algún elemento interno de AntD no toma los
+          tokens de arriba (ej. el título de un submenú de primer nivel
+          todavía cerrado), esto fuerza el mismo blanco sin depender de eso. */}
       <style>{`
-        .agento-sidebar-menu .ant-menu-item-group-title {
-          padding: 12px 0 4px 12px;
-          font-weight: 500;
-          text-transform: uppercase;
+        .agento-sidebar-menu .ant-menu-submenu-title,
+        .agento-sidebar-menu .ant-menu-title-content,
+        .agento-sidebar-menu .ant-menu-item-icon {
+          color: rgba(255, 255, 255, 0.95) !important;
         }
-        .agento-sidebar-menu .ant-menu-item-selected,
+        .agento-sidebar-menu .ant-menu-submenu-disabled > .ant-menu-submenu-title,
+        .agento-sidebar-menu .ant-menu-item-disabled .ant-menu-title-content,
+        .agento-sidebar-menu .ant-menu-item-disabled .ant-menu-item-icon {
+          color: rgba(255, 255, 255, 0.25) !important;
+        }
+        .agento-sidebar-menu .ant-menu-item-selected .ant-menu-title-content,
         .agento-sidebar-menu .ant-menu-item-selected .ant-menu-item-icon {
-          color: #ffffff !important;
-          font-weight: 500;
-        }
-        .agento-sidebar-menu .ant-menu-sub .ant-menu-item {
-          padding-inline-start: 40px !important;
+          color: #014693 !important;
         }
       `}</style>
     </Sider>

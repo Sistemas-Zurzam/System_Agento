@@ -1,56 +1,33 @@
 import {
   ClockCircleOutlined,
-  DownOutlined,
-  DownloadOutlined,
-  EllipsisOutlined,
-  SearchOutlined,
+  EyeOutlined,
+  IdcardOutlined,
+  RightOutlined,
+  TeamOutlined,
   UndoOutlined,
   UploadOutlined,
-  UserDeleteOutlined,
+  UserAddOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Button, ConfigProvider, Dropdown, Input, Pagination, Select, Skeleton, Table } from 'antd';
-import Insignia from '../../components/Insignia';
+import { Alert, App, Avatar, Button, Input, Switch, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useMemo, useState } from 'react';
-import { useAreas } from '../../modules/configuracion/hooks/useAreas';
+import { useEffect, useState } from 'react';
 import GestionHorarios from '../../modules/asistencia/pages/GestionHorarios';
+import { TIPO_CONTRATO_OPTIONS } from '../../modules/personas/constants/opciones';
 import ImportarColaboradoresModal from '../../modules/personas/components/ImportarColaboradoresModal';
 import ImportarFotosPerfilModal from '../../modules/personas/components/ImportarFotosPerfilModal';
-import NuevoColaboradorAsistente from '../../modules/personas/components/NuevoColaboradorAsistente';
+import NuevoColaboradorModal from '../../modules/personas/components/NuevoColaboradorModal';
 import VerColaboradorModal from '../../modules/personas/components/VerColaboradorModal';
 import VerCarnetModal from '../../modules/personas/components/VerCarnetModal';
 import DocumentosFaltantesModal from '../../modules/personas/components/DocumentosFaltantesModal';
 import FichaColaborador from '../../modules/personas/components/FichaColaborador';
 import SolicitudesCesePanel from '../../modules/personas/components/SolicitudesCesePanel';
 import { useColaboradores } from '../../modules/personas/hooks/useColaboradores';
-import api from '../../services/api';
-import { initialsForName } from '../../utils/avatarColor';
+import { colorForName, initialsForName } from '../../utils/avatarColor';
 
-/**
- * Tokens de la tabla de colaboradores (Figma «Personas · Colaboradores»,
- * 26:1369): cabecera gris suave en mayúsculas, bordes #d1d5db y Manrope.
- */
-const TEMA_PERSONAS = {
-  token: {
-    fontFamily: "'Manrope', system-ui, 'Segoe UI', Roboto, sans-serif",
-    colorBorder: '#d1d5db',
-    borderRadius: 6,
-  },
-  components: {
-    Table: {
-      headerBg: '#f9fafb',
-      headerColor: '#374151',
-      headerSplitColor: 'transparent',
-      borderColor: '#d1d5db',
-      cellPaddingBlock: 12,
-      cellPaddingInline: 12,
-      cellFontSize: 13,
-      headerBorderRadius: 0,
-      rowHoverBg: '#f9fafb',
-    },
-  },
-};
+function etiquetaTipoContrato(valor) {
+  return TIPO_CONTRATO_OPTIONS.find((o) => o.value === valor)?.label ?? valor;
+}
 
 function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colaboradorId, onAbrirColaborador, onVolverColaboradores, onIrAPlanificacion }) {
   const { colaboradores, stats, loading, pagination, fetchColaboradores, crearColaborador, actualizarConfiguracionNomina, restaurarColaborador, subirFotoPerfil, fetchRotativosSinRol } =
@@ -58,15 +35,6 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
   const { message, modal } = App.useApp();
   const [busqueda, setBusqueda] = useState('');
   const [todasEmpresas, setTodasEmpresas] = useState(false);
-  // Figma 26:1369: «Estado: Activos» por defecto. El área solo aplica a la
-  // empresa activa (con «Todas» las áreas de cada empresa son distintas).
-  const [estado, setEstado] = useState('activos');
-  const [areaId, setAreaId] = useState(null);
-  const { areas, fetchAreas } = useAreas(user?.empresa?.id);
-  // Si cambia la empresa activa, un área elegida de la empresa anterior deja
-  // de existir en la lista y el filtro vuelve a «Todas» sin efecto adicional.
-  const areaVigente = !todasEmpresas && areas.some((a) => a.id === areaId) ? areaId : null;
-  const filtros = useMemo(() => ({ estado, areaId: areaVigente }), [estado, areaVigente]);
   const [modalOpen, setModalOpen] = useState(false);
   const [creando, setCreando] = useState(false);
   const [colaboradorSeleccionado, setColaboradorSeleccionado] = useState(null);
@@ -84,45 +52,13 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
   const puedeResolverCeses = user?.permisos?.includes('colaboradores.cesar');
   const isAdmin = user?.role === 'administrador';
   const [restaurandoId, setRestaurandoId] = useState(null);
-  const [exportando, setExportando] = useState(false);
-
-  const exportarColaboradores = async () => {
-    setExportando(true);
-    try {
-      const { data } = await api.get('/colaboradores/exportar', {
-        params: {
-          busqueda: busqueda || undefined,
-          todas_empresas: todasEmpresas || undefined,
-          area_id: areaVigente || undefined,
-          estado,
-        },
-        responseType: 'blob',
-      });
-      const url = URL.createObjectURL(data);
-      const enlace = document.createElement('a');
-      enlace.href = url;
-      enlace.download = `colaboradores-${todasEmpresas ? 'todas-empresas' : (user?.empresa?.nombre_comercial ?? 'empresa').replace(/[^a-z0-9-]/gi, '-')}-${dayjs().format('YYYY-MM-DD')}.csv`;
-      document.body.appendChild(enlace);
-      enlace.click();
-      enlace.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      message.error('No se pudo exportar los colaboradores');
-    } finally {
-      setExportando(false);
-    }
-  };
 
   useEffect(() => {
     if (puedeVer) {
-      fetchColaboradores(1, pagination.pageSize, busqueda, todasEmpresas, filtros);
+      fetchColaboradores(1, pagination.pageSize, busqueda, todasEmpresas);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busqueda, user?.empresa?.id, todasEmpresas, puedeVer, filtros]);
-
-  useEffect(() => {
-    fetchAreas().catch(() => {});
-  }, [fetchAreas]);
+  }, [busqueda, user?.empresa?.id, todasEmpresas, puedeVer]);
 
   useEffect(() => {
     if (!puedeVer) return;
@@ -162,7 +98,7 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
 
       setModalOpen(false);
       message.success('Colaborador creado correctamente');
-      fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas, filtros);
+      fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas);
     } catch (err) {
       const colaboradorEliminado = err.response?.status === 409 ? err.response.data?.colaborador_eliminado : null;
 
@@ -177,7 +113,7 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
               await restaurarColaborador(colaboradorEliminado.id);
               setModalOpen(false);
               message.success('Colaborador restaurado correctamente');
-              fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas, filtros);
+              fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas);
             } catch {
               message.error('No se pudo restaurar el colaborador');
             }
@@ -208,7 +144,7 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
         try {
           await restaurarColaborador(colaborador.id);
           message.success('Colaborador restaurado correctamente');
-          fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas, filtros);
+          fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas);
         } catch {
           message.error('No se pudo restaurar el colaborador');
         } finally {
@@ -230,18 +166,6 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
     }
   };
 
-  // Alta en 5 pasos a página completa (Figma 22:388 / 22:587 / 57:3670).
-  if (modalOpen) {
-    return (
-      <NuevoColaboradorAsistente
-        user={user}
-        onSubmit={handleCrear}
-        onCancel={() => setModalOpen(false)}
-        submitting={creando}
-      />
-    );
-  }
-
   if (colaboradorActivo) {
     return (
       <FichaColaborador
@@ -250,351 +174,304 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
         onVolver={() => {
           setColaboradorSeleccionado(null);
           onVolverColaboradores?.();
-          fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas, filtros);
+          fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas);
         }}
       />
     );
   }
 
-  const estadoDe = (colaborador) => {
-    if (colaborador.eliminado) return { texto: 'Eliminado', tono: 'neutral' };
-    if (!colaborador.activo && colaborador.fecha_cese) {
-      return { texto: `Cesado ${dayjs(String(colaborador.fecha_cese).slice(0, 10)).format('DD/MM')}`, tono: 'neutral' };
-    }
-    return colaborador.activo ? { texto: 'Activo', tono: 'success' } : { texto: 'Inactivo', tono: 'neutral' };
-  };
-
-  const menuFila = (colaborador) => {
-    if (colaborador.eliminado) {
-      return isAdmin
-        ? [{ key: 'restaurar', icon: <UndoOutlined />, label: 'Restaurar', onClick: () => handleRestaurar(colaborador) }]
-        : [];
-    }
-    const faltantes = colaborador.documentos_faltantes?.length ?? 0;
-    return [
-      { key: 'ficha', label: 'Ver ficha', onClick: () => abrirColaborador(colaborador) },
-      { key: 'vista', label: 'Vista rápida', onClick: () => setVerColaboradorId(colaborador.id) },
-      { key: 'carnet', label: 'Imprimir carnet', onClick: () => setCarnetColaborador(colaborador) },
-      ...(faltantes > 0
-        ? [{ type: 'divider' }, { key: 'faltantes', label: `Ver documentos faltantes (${faltantes})`, onClick: () => setFaltantesColaborador(colaborador) }]
-        : []),
-    ];
-  };
-
-  const botonMenuFila = (colaborador) => {
-    const items = menuFila(colaborador);
-    if (items.length === 0) return null;
-    return (
-      <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
-        <button
-          type="button"
-          aria-label={`Acciones de ${colaborador.nombre_completo}`}
-          disabled={restaurandoId === colaborador.id}
-          className="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-        >
-          <EllipsisOutlined />
-        </button>
-      </Dropdown>
-    );
-  };
-
-  const avatarIniciales = (colaborador, tamano = 32) => (
-    <span
-      className={`flex shrink-0 items-center justify-center rounded-full text-xs leading-4 font-medium ${
-        colaborador.eliminado ? 'bg-gray-100 text-gray-400' : 'bg-agento-brand-soft text-agento-blue'
-      }`}
-      style={{ width: tamano, height: tamano }}
-    >
-      {initialsForName(colaborador.nombre_completo)}
-    </span>
-  );
-
-  const documentos = (colaborador) => {
-    const faltantes = colaborador.documentos_faltantes ?? [];
-    if (faltantes.length === 0) return <Insignia tono="success">Completos</Insignia>;
-    return (
-      <button
-        type="button"
-        onClick={() => setFaltantesColaborador(colaborador)}
-        className="flex max-w-full cursor-pointer flex-col items-start gap-0.5 text-left"
-      >
-        <Insignia tono="warning">Faltan {faltantes.length}</Insignia>
-        <span className="max-w-full truncate text-xs leading-4 font-medium text-gray-700">
-          {faltantes.map((f) => f.etiqueta).join(', ')}
-        </span>
-      </button>
-    );
-  };
-
   const columns = [
     {
-      title: 'Colaborador',
+      title: 'Empleado',
       key: 'colaborador',
-      width: 260,
+      width: 240,
       render: (_, colaborador) => (
-        <button
-          type="button"
-          onClick={() => abrirColaborador(colaborador)}
-          disabled={colaborador.eliminado}
-          className="flex max-w-full cursor-pointer items-center gap-2.5 text-left disabled:cursor-default"
-        >
-          {avatarIniciales(colaborador)}
-          <span className="flex min-w-0 flex-col gap-px font-medium">
-            <span className={`truncate text-sm leading-5 ${colaborador.eliminado ? 'text-gray-400' : 'text-gray-900'}`}>
+        <div className="flex items-center gap-3">
+          <Avatar
+            style={{ backgroundColor: colaborador.eliminado ? '#d1d5db' : colorForName(colaborador.nombre_completo) }}
+          >
+            {initialsForName(colaborador.nombre_completo)}
+          </Avatar>
+          <div className="min-w-0">
+            <p className={`truncate font-semibold ${colaborador.eliminado ? 'text-gray-400' : 'text-gray-900'}`}>
               {colaborador.nombre_completo}
-            </span>
-            <span className="truncate text-xs leading-4 text-gray-700">{colaborador.email || `Legajo ${colaborador.legajo}`}</span>
-          </span>
-        </button>
+            </p>
+            <p className="truncate text-xs text-gray-400">{colaborador.cargo ?? '—'}</p>
+          </div>
+        </div>
       ),
     },
-    { title: 'DNI', dataIndex: 'numero_documento', width: 110, render: (v) => v ?? '—' },
-    { title: 'Cargo', dataIndex: 'cargo', width: 180, ellipsis: true, render: (v) => v ?? '—' },
+    {
+      title: 'Legajo',
+      dataIndex: 'legajo',
+      width: 100,
+      render: (legajo) => (
+        <span className="font-mono text-xs font-semibold text-agento-blue-bright">{legajo}</span>
+      ),
+    },
     {
       title: 'Empresa',
       key: 'empresa',
+      width: 190,
+      render: (_, colaborador) => (
+        <span className="font-semibold text-gray-900">
+          {colaborador.empresa?.nombre_comercial ?? user?.empresa?.nombre_comercial ?? '—'}
+        </span>
+      ),
+    },
+    { title: 'Área', key: 'area', width: 140, render: (_, c) => c.area?.nombre ?? '—' },
+    {
+      title: 'Contrato',
+      dataIndex: 'tipo_contrato',
       width: 160,
-      ellipsis: true,
-      render: (_, c) => c.empresa?.nombre_comercial ?? user?.empresa?.nombre_comercial ?? '—',
+      render: (v) => etiquetaTipoContrato(v),
+    },
+    {
+      title: 'Estado',
+      key: 'estado',
+      width: 100,
+      render: (_, colaborador) => (
+        <span
+          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+            colaborador.eliminado
+              ? 'bg-gray-100 text-gray-400'
+              : colaborador.activo
+                ? 'bg-green-50 text-green-700'
+                : 'bg-gray-100 text-gray-500'
+          }`}
+        >
+          {colaborador.eliminado ? 'Eliminado' : colaborador.activo ? 'Activo' : 'Inactivo'}
+        </span>
+      ),
+    },
+    {
+      title: 'Documentos',
+      key: 'documentos_faltantes',
+      width: 130,
+      render: (_, colaborador) => {
+        const total = colaborador.documentos_faltantes?.length ?? 0;
+        return total === 0 ? (
+          <Tag color="green">OK</Tag>
+        ) : (
+          <Tag
+            color="red"
+            className="cursor-pointer"
+            onClick={() => setFaltantesColaborador(colaborador)}
+          >
+            {total} faltante{total > 1 ? 's' : ''}
+          </Tag>
+        );
+      },
     },
     {
       title: 'Ingreso',
       dataIndex: 'fecha_ingreso',
       width: 110,
-      render: (fecha) => (fecha ? dayjs(String(fecha).slice(0, 10)).format('DD/MM/YYYY') : '—'),
-    },
-    { title: 'Documentos', key: 'documentos', render: (_, c) => documentos(c) },
-    {
-      title: 'Estado',
-      key: 'estado',
-      width: 120,
-      render: (_, c) => {
-        const estado = estadoDe(c);
-        return <Insignia tono={estado.tono}>{estado.texto}</Insignia>;
-      },
+      render: (fecha) => (fecha ? dayjs(fecha).format('DD/MM/YYYY') : '—'),
     },
     {
-      title: <span className="sr-only">Acciones</span>,
+      title: 'Acciones',
       key: 'acciones',
-      width: 56,
+      width: 140,
       fixed: 'right',
-      render: (_, c) => botonMenuFila(c),
+      render: (_, colaborador) => {
+        if (colaborador.eliminado) {
+          return isAdmin ? (
+            <Button
+              type="text"
+              size="small"
+              icon={<UndoOutlined />}
+              loading={restaurandoId === colaborador.id}
+              aria-label={`Restaurar a ${colaborador.nombre_completo}`}
+              onClick={() => handleRestaurar(colaborador)}
+            >
+              Restaurar
+            </Button>
+          ) : (
+            <span className="text-xs text-gray-300">—</span>
+          );
+        }
+
+        return (
+          <div className="flex items-center">
+            <Button
+              type="text"
+              size="small"
+              icon={<EyeOutlined />}
+              aria-label={`Ver a ${colaborador.nombre_completo}`}
+              onClick={() => setVerColaboradorId(colaborador.id)}
+            />
+            <Button
+              type="text"
+              size="small"
+              icon={<IdcardOutlined />}
+              aria-label={`Imprimir carnet de ${colaborador.nombre_completo}`}
+              title="Carnet"
+              onClick={() => setCarnetColaborador(colaborador)}
+            />
+            <Button
+              type="text"
+              size="small"
+              icon={<RightOutlined />}
+              aria-label={`Abrir ficha de ${colaborador.nombre_completo}`}
+              onClick={() => abrirColaborador(colaborador)}
+            />
+          </div>
+        );
+      },
     },
   ];
 
-  const masAcciones = [
-    puedeVer && { key: 'exportar', icon: <DownloadOutlined />, label: 'Exportar colaboradores', onClick: exportarColaboradores },
-    puedeResolverCeses && { key: 'ceses', icon: <UserDeleteOutlined />, label: 'Solicitudes de cese', onClick: onVerSolicitudesCese },
-    puedeVerHorarios && { key: 'horarios', icon: <ClockCircleOutlined />, label: 'Gestión de horarios', onClick: onVerHorarios },
-    puedeCrear && { key: 'importar', icon: <UploadOutlined />, label: 'Importar colaboradores', onClick: () => setImportarModalOpen(true) },
-    puedeEditar && { key: 'fotos', icon: <UserOutlined />, label: 'Cargar fotos de perfil', onClick: () => setFotosModalOpen(true) },
-  ].filter(Boolean);
-
-  const desde = pagination.total === 0 ? 0 : (pagination.current - 1) * pagination.pageSize + 1;
-  const hasta = Math.min(pagination.current * pagination.pageSize, pagination.total);
-  const inactivos = Math.max(0, (stats.total ?? 0) - (stats.activos ?? 0));
-  const resumen = `${stats.activos ?? 0} activos${inactivos ? ` · ${inactivos} inactivos` : ''}${todasEmpresas ? ' · todas tus empresas' : ''}`;
-  const cambiarPagina = (pagina, tamano) => fetchColaboradores(pagina, tamano, busqueda, todasEmpresas, filtros);
-
   return (
-    <ConfigProvider theme={TEMA_PERSONAS}>
-      <div className="flex flex-col gap-5 font-manrope">
-        {/* Móvil: título sobre la franja oscura (Figma 47:3323) */}
-        <div className="-mx-4 -mt-5 flex items-center gap-2.5 bg-agento-nav px-4 py-2.5 sm:-mx-6 sm:-mt-6 sm:px-6 md:hidden">
-          <div className="flex min-w-0 flex-1 flex-col gap-px">
-            <h1 className="text-lg leading-[26px] font-bold text-white">Colaboradores</h1>
-            <p className="text-xs leading-4 font-medium text-agento-nav-text">{stats.activos ?? 0} activos</p>
-          </div>
-        </div>
+    <div>
+      <div className="mb-4">
+        <h2 className="text-lg font-semibold text-gray-900">Gestión de personas</h2>
+        <p className="text-sm text-gray-500">
+          {todasEmpresas ? 'Colaboradores de todas tus empresas' : `Colaboradores de ${user?.empresa?.nombre_comercial}`}
+        </p>
+      </div>
 
-        {/* Escritorio: título y acciones (Figma 26:1369) */}
-        <div className="hidden items-center gap-4 md:flex">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h1 className="text-[26px] leading-[34px] font-bold text-gray-900">Colaboradores</h1>
-            <p className="text-sm leading-5 text-gray-700">{resumen}</p>
-          </div>
-          {masAcciones.length > 0 && (
-            <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: masAcciones }}>
-              <Button className="!h-10 !px-4 !font-medium">
-                Más acciones <DownOutlined className="text-xs" />
-              </Button>
-            </Dropdown>
-          )}
-          {puedeCrear && (
-            <Button type="primary" onClick={() => setModalOpen(true)} className="!h-[38px] !px-4 !font-medium">
-              Nuevo colaborador
-            </Button>
-          )}
-        </div>
-
-        {rotativosSinRol.length > 0 && (
-          <Alert
-            type="warning"
-            showIcon
-            closable
-            message={`${rotativosSinRol.length} colaborador(es) con horario rotativo sin rol de descanso cargado este mes`}
-            description={
-              <div className="space-y-2">
-                <div className="flex flex-wrap gap-2">
-                  {rotativosSinRol.map((c) => (
-                    <Button key={c.id} size="small" onClick={() => onAbrirColaborador?.(c.id)}>
-                      {c.nombre_completo}
-                    </Button>
-                  ))}
-                </div>
-                {onIrAPlanificacion && (
-                  <Button type="link" size="small" className="!px-0" onClick={onIrAPlanificacion}>
-                    Ir a Asistencias → Planificación para declarar sus descansos por semana
+      {rotativosSinRol.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          closable
+          className="mb-4"
+          message={`${rotativosSinRol.length} colaborador(es) con horario rotativo sin rol de descanso cargado este mes`}
+          description={
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {rotativosSinRol.map((c) => (
+                  <Button key={c.id} size="small" onClick={() => onAbrirColaborador?.(c.id)}>
+                    {c.nombre_completo}
                   </Button>
-                )}
+                ))}
               </div>
-            }
-          />
-        )}
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Input
-            placeholder="Buscar por nombre, DNI o cargo"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            allowClear
-            prefix={<SearchOutlined className="text-gray-400" />}
-            className="!h-[38px] w-full md:!w-[340px]"
-          />
-          <div className="flex w-full flex-wrap gap-2.5 md:contents">
-            <Select
-              value={todasEmpresas ? 'todas' : 'activa'}
-              onChange={(v) => {
-                setTodasEmpresas(v === 'todas');
-                setAreaId(null);
-              }}
-              className="!h-[38px] min-w-0 flex-1 md:!w-[200px] md:flex-none"
-              popupMatchSelectWidth={false}
-              options={[
-                { value: 'activa', label: `Empresa: ${user?.empresa?.nombre_comercial ?? 'activa'}` },
-                { value: 'todas', label: 'Empresa: Todas' },
-              ]}
-            />
-            <Select
-              value={areaVigente ?? 'todas'}
-              onChange={(v) => setAreaId(v === 'todas' ? null : v)}
-              disabled={todasEmpresas}
-              title={todasEmpresas ? 'Elige una empresa para filtrar por área' : undefined}
-              className="!h-[38px] min-w-0 flex-1 md:!w-[180px] md:flex-none"
-              popupMatchSelectWidth={false}
-              showSearch
-              optionFilterProp="label"
-              options={[
-                { value: 'todas', label: 'Área: Todas' },
-                ...areas.map((a) => ({ value: a.id, label: `Área: ${a.nombre}` })),
-              ]}
-            />
-            <Select
-              value={estado}
-              onChange={setEstado}
-              className="!h-[38px] min-w-0 flex-1 md:!w-[170px] md:flex-none"
-              popupMatchSelectWidth={false}
-              options={[
-                { value: 'activos', label: 'Estado: Activos' },
-                { value: 'cesados', label: 'Estado: Cesados' },
-                ...(isAdmin ? [{ value: 'eliminados', label: 'Estado: Eliminados' }] : []),
-                { value: 'todos', label: 'Estado: Todos' },
-              ]}
-            />
-          </div>
-          <span className="hidden flex-1 md:block" />
-          {puedeVer && (
-            <Button icon={<DownloadOutlined />} loading={exportando} onClick={exportarColaboradores} className="!h-[38px]">
-              Exportar
-            </Button>
-          )}
-          <span className="hidden text-[13px] leading-[18px] text-gray-700 md:inline">
-            Mostrando {desde}–{hasta} de {pagination.total}
-          </span>
-        </div>
-
-        {puedeVer && (
-          <>
-            <div className="hidden overflow-hidden rounded-lg border border-gray-300 bg-white shadow-[0_1px_3px_0_#121a260f] md:block">
-              <Table
-                rowKey="id"
-                loading={loading}
-                dataSource={colaboradores}
-                columns={columns}
-                className="[&_.ant-table-thead_th]:!text-xs [&_.ant-table-thead_th]:!font-medium [&_.ant-table-thead_th]:!uppercase"
-                rowClassName={(colaborador) => (colaborador.eliminado ? 'bg-gray-50' : '')}
-                scroll={{ x: 1100 }}
-                pagination={{
-                  current: pagination.current,
-                  pageSize: pagination.pageSize,
-                  total: pagination.total,
-                  pageSizeOptions: [10, 15, 25, 50],
-                  showSizeChanger: true,
-                  className: '!mx-4 !my-3',
-                }}
-                onChange={(p) => cambiarPagina(p.current, p.pageSize)}
-              />
-            </div>
-
-            {/* Móvil: lista de tarjetas */}
-            <div className="flex flex-col gap-3 md:hidden">
-              <div className="overflow-hidden rounded-lg border border-gray-300 bg-white">
-                {loading && colaboradores.length === 0 ? (
-                  <div className="p-4"><Skeleton active avatar paragraph={{ rows: 2 }} /></div>
-                ) : colaboradores.length === 0 ? (
-                  <p className="px-4 py-8 text-center text-sm text-gray-700">No hay colaboradores para mostrar.</p>
-                ) : (
-                  colaboradores.map((c) => {
-                    const estado = estadoDe(c);
-                    const faltantes = c.documentos_faltantes ?? [];
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        disabled={c.eliminado}
-                        onClick={() => abrirColaborador(c)}
-                        className="flex w-full cursor-pointer items-center gap-2.5 border-b border-gray-300 px-3.5 py-3 text-left last:border-b-0 disabled:cursor-default"
-                      >
-                        {avatarIniciales(c, 34)}
-                        <span className="flex min-w-0 flex-1 flex-col gap-0.5 font-medium">
-                          <span className="truncate text-sm leading-5 text-gray-900">{c.nombre_completo}</span>
-                          <span className="truncate text-xs leading-4 text-gray-700">
-                            {c.cargo ?? 'Sin cargo'}
-                            {faltantes.length > 0 && ` · falta ${faltantes[0].etiqueta.toLowerCase()}${faltantes.length > 1 ? ` y ${faltantes.length - 1} más` : ''}`}
-                          </span>
-                        </span>
-                        <Insignia tono={estado.tono}>{estado.texto}</Insignia>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-              {pagination.total > pagination.pageSize && (
-                <Pagination
-                  simple
-                  align="center"
-                  current={pagination.current}
-                  pageSize={pagination.pageSize}
-                  total={pagination.total}
-                  onChange={cambiarPagina}
-                />
-              )}
-              {puedeCrear && (
-                <Button type="primary" block onClick={() => setModalOpen(true)} className="!h-[38px] !justify-start !px-4 !font-medium">
-                  + Nuevo colaborador
+              {onIrAPlanificacion && (
+                <Button type="link" size="small" className="!px-0" onClick={onIrAPlanificacion}>
+                  Ir a Asistencias → Planificación para declarar sus descansos por semana
                 </Button>
               )}
             </div>
-          </>
-        )}
+          }
+        />
+      )}
 
+      <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-agento-blue-light text-lg text-agento-blue">
+            <TeamOutlined />
+          </span>
+          <div>
+            <p className="text-lg font-semibold text-gray-900">{stats.total}</p>
+            <p className="text-xs text-gray-500">Total Colaboradores</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-50 text-lg text-green-600">
+            <UserOutlined />
+          </span>
+          <div>
+            <p className="text-lg font-semibold text-gray-900">{stats.activos}</p>
+            <p className="text-xs text-gray-500">Activos</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm opacity-50">
+          <div>
+            <p className="text-lg font-semibold text-gray-900">0</p>
+            <p className="text-xs text-gray-500">Vacaciones (próximamente)</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm opacity-50">
+          <div>
+            <p className="text-lg font-semibold text-gray-900">0</p>
+            <p className="text-xs text-gray-500">Licencia (próximamente)</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Input.Search
+          placeholder="Buscar colaborador..."
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          className="max-w-xs"
+          allowClear
+        />
+        <div className="flex items-center gap-2">
+          <Switch size="small" checked={todasEmpresas} onChange={setTodasEmpresas} />
+          <span className="text-sm text-gray-600">Todas las empresas</span>
+        </div>
+        {puedeResolverCeses && (
+          <Button onClick={onVerSolicitudesCese}>
+            Solicitudes de cese
+          </Button>
+        )}
+        {puedeVerHorarios && (
+          <Button icon={<ClockCircleOutlined />} onClick={onVerHorarios}>
+            Gestión de horarios
+          </Button>
+        )}
+        {puedeCrear && (
+          <Button icon={<UploadOutlined />} onClick={() => setImportarModalOpen(true)}>
+            Importar
+          </Button>
+        )}
+        {puedeEditar && (
+          <Button icon={<UserOutlined />} onClick={() => setFotosModalOpen(true)}>
+            Cargar fotos
+          </Button>
+        )}
+        {puedeCrear && (
+          <Button
+            type="primary"
+            icon={<UserAddOutlined />}
+            onClick={() => setModalOpen(true)}
+            style={{
+              background: 'linear-gradient(135deg, #1c6fe0 0%, #014693 100%)',
+              border: 'none',
+            }}
+          >
+            Nuevo Colaborador
+          </Button>
+        )}
+      </div>
+
+      {puedeVer && (
+        <Table
+          rowKey="id"
+          loading={loading}
+          dataSource={colaboradores}
+          columns={columns}
+          rowClassName={(colaborador) => (colaborador.eliminado ? 'bg-gray-50' : '')}
+          scroll={{ x: 1290 }}
+          pagination={{
+            current: pagination.current,
+            pageSize: pagination.pageSize,
+            total: pagination.total,
+            pageSizeOptions: [10, 15],
+            showSizeChanger: true,
+          }}
+          onChange={(paginationConfig) =>
+            fetchColaboradores(paginationConfig.current, paginationConfig.pageSize, busqueda, todasEmpresas)
+          }
+        />
+      )}
+
+      <NuevoColaboradorModal
+        open={modalOpen}
+        user={user}
+        onSubmit={handleCrear}
+        onCancel={() => setModalOpen(false)}
+        submitting={creando}
+      />
 
       <ImportarColaboradoresModal
         open={importarModalOpen}
         onCancel={() => setImportarModalOpen(false)}
         onImportado={() => {
           setImportarModalOpen(false);
-          fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas, filtros);
+          fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas);
         }}
       />
 
@@ -602,7 +479,7 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
         open={fotosModalOpen}
         todasEmpresas={todasEmpresas}
         onCancel={() => setFotosModalOpen(false)}
-        onImportado={() => fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas, filtros)}
+        onImportado={() => fetchColaboradores(pagination.current, pagination.pageSize, busqueda, todasEmpresas)}
       />
 
       <VerColaboradorModal
@@ -614,8 +491,7 @@ function ListaColaboradores({ user, onVerHorarios, onVerSolicitudesCese, colabor
       <VerCarnetModal colaborador={carnetColaborador} onClose={() => setCarnetColaborador(null)} />
 
       <DocumentosFaltantesModal colaborador={faltantesColaborador} onClose={() => setFaltantesColaborador(null)} />
-      </div>
-    </ConfigProvider>
+    </div>
   );
 }
 

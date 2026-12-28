@@ -1,14 +1,16 @@
 import {
   BankOutlined,
+  BarChartOutlined,
   CalendarOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
+  CreditCardOutlined,
   DeleteOutlined,
   DollarCircleOutlined,
   DownloadOutlined,
   EditOutlined,
-  EllipsisOutlined,
-  EyeOutlined,
+  FilePdfOutlined,
+  FileExcelOutlined,
   FileProtectOutlined,
   FileTextOutlined,
   LockOutlined,
@@ -17,13 +19,14 @@ import {
   PrinterOutlined,
   ReloadOutlined,
   SettingOutlined,
+  TeamOutlined,
   UnlockOutlined,
+  UploadOutlined,
   WalletOutlined,
-  AuditOutlined,
 } from '@ant-design/icons';
-import { App, Avatar, Badge, Button, Dropdown, Empty, Input, Segmented, Select, Table, Tabs, Tag, Tooltip } from 'antd';
+import { App, Avatar, Button, Empty, Input, Select, Table, Tabs, Tag, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
-import CierrePlanilla from '../../modules/remuneraciones/components/CierrePlanilla';
+import EmpresaActivaFiltro from '../../modules/configuracion/components/EmpresaActivaFiltro';
 import BoletaImprimibleModal from '../../modules/remuneraciones/components/BoletaImprimibleModal';
 import BoletasImprimirMasivoModal from '../../modules/remuneraciones/components/BoletasImprimirMasivoModal';
 import ComprobanteRhModal from '../../modules/remuneraciones/components/ComprobanteRhModal';
@@ -36,17 +39,10 @@ import AfpNetModal from '../../modules/remuneraciones/components/AfpNetModal';
 import AportesPrevisionalesTab from '../../modules/remuneraciones/components/AportesPrevisionalesTab';
 import BbvaNetCashModal from '../../modules/remuneraciones/components/BbvaNetCashModal';
 import NuevoCicloModal from '../../modules/remuneraciones/components/NuevoCicloModal';
-import AvanceAprobacion from '../../modules/remuneraciones/components/AvanceAprobacion';
-import MenusAccionesCiclo from '../../modules/remuneraciones/components/MenusAccionesCiclo';
-import CiclosPorEmpresaPanel from '../../modules/remuneraciones/components/CiclosPorEmpresaPanel';
 import EditarCorteAsistenciaModal from '../../modules/remuneraciones/components/EditarCorteAsistenciaModal';
 import PdtPlameModal from '../../modules/remuneraciones/components/PdtPlameModal';
 import ImportarComprobantesRhModal from '../../modules/remuneraciones/components/ImportarComprobantesRhModal';
 import PlanillasComplementariasModal from '../../modules/remuneraciones/components/PlanillasComplementariasModal';
-import RetencionJudicialModal from '../../modules/remuneraciones/components/RetencionJudicialModal';
-import ImportarConceptosModal from '../../modules/remuneraciones/components/ImportarConceptosModal';
-import PagoMasivoModal from '../../modules/remuneraciones/components/PagoMasivoModal';
-import PagosDelMesBar from '../../modules/remuneraciones/components/PagosDelMesBar';
 import ProyectadoPlanillaTab from '../../modules/remuneraciones/components/ProyectadoPlanillaTab';
 import PropuestasPortalPanel from '../../modules/remuneraciones/components/PropuestasPortalPanel';
 import RegistrarConceptoModal from '../../modules/remuneraciones/components/RegistrarConceptoModal';
@@ -57,7 +53,6 @@ import EnviarBoletasCorreoModal from '../../modules/remuneraciones/components/En
 import TelecreditoBcpModal from '../../modules/remuneraciones/components/TelecreditoBcpModal';
 import PagosSemanalesZazuTab from '../../modules/remuneraciones/components/PagosSemanalesZazuTab';
 import GestionClasesExternas from '../../modules/clases-externas/pages/GestionClasesExternas';
-import ResumenCicloTab from '../../modules/remuneraciones/components/ResumenCicloTab';
 import { useRemuneraciones } from '../../modules/remuneraciones/hooks/useRemuneraciones';
 import { colorForName, initialsForName } from '../../utils/avatarColor';
 
@@ -115,6 +110,27 @@ function EstadoEnvioCorreo({ envio, boleta }) {
   return <Tooltip title={`Enviada el ${fecha}`}><Tag color="green">Enviada</Tag></Tooltip>;
 }
 
+function regimenLabel(regimen) {
+  if (regimen === 'Locacion de Servicios') return 'Honorarios';
+  if (regimen === 'Micro Empresa') return 'Micro';
+  if (regimen === 'Pequeña Empresa') return 'Pequeña';
+  return regimen ?? '—';
+}
+
+function TarjetaStat({ icono, valor, etiqueta, color }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg ${color}`}>
+        {icono}
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-lg font-semibold text-gray-900">{valor}</p>
+        <p className="truncate text-xs text-gray-500">{etiqueta}</p>
+      </div>
+    </div>
+  );
+}
+
 function soles(valor) {
   return `S/ ${Number(valor ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -123,60 +139,14 @@ function soles(valor) {
  * Nunca renderiza un 0 de asistencia como si fuera un resultado confirmado
  * cuando el período todavía no fue procesado por Asistencia (Sección 36).
  */
-const ETIQUETA_ESTADO_BOLETA = { calculada: 'Calculada', aprobada: 'Aprobada', pagada: 'Pagada', observada: 'Observada', anulada: 'Anulada' };
-
-/** Faltas y tardanzas en una línea bajo el nombre (antes eran dos columnas). */
-function resumenAsistencia(boleta) {
-  if (!boleta.asistencia_procesada) return 'asistencia sin procesar';
-  const partes = [];
-  const faltas = Number(boleta.dias_falta ?? 0);
-  const tardanza = Number(boleta.minutos_tardanza ?? 0);
-  if (faltas > 0) partes.push(`${faltas} falta${faltas === 1 ? '' : 's'}`);
-  if (tardanza > 0) partes.push(`${tardanza} min de tardanza`);
-  return partes.join(' · ');
+function celdaAsistencia(valor, asistenciaProcesada) {
+  if (!asistenciaProcesada) {
+    return <span className="text-xs text-gray-400 italic">Sin procesar</span>;
+  }
+  return valor ?? '—';
 }
 
-/**
- * Avisos legales que el cálculo deja en la boleta (ver CalcularBoletaColaborador):
- * se muestran como etiqueta en la fila y separados del resto en el detalle.
- */
-const AVISOS_LEGALES = [
-  { clave: 'rmv', etiqueta: 'Bajo la RMV', prueba: (a) => a.startsWith('Sueldo S/') && a.includes('RMV') },
-  { clave: 'cuspp', etiqueta: 'Sin CUSPP', prueba: (a) => a.startsWith('Afiliado a AFP sin CUSPP') },
-];
-
-function avisosLegales(alertas) {
-  return (alertas ?? []).flatMap((alerta) => {
-    const tipo = AVISOS_LEGALES.find((t) => t.prueba(alerta));
-    return tipo ? [{ ...tipo, texto: alerta }] : [];
-  });
-}
-
-/** Partes legibles de la fórmula de renta de 5ta que arma el backend. */
-function DetalleQuinta({ formula }) {
-  const [abierto, setAbierto] = useState(false);
-  if (!formula) return null;
-  const [proyeccion, retencion] = formula.split(' → ');
-  return (
-    <div className="mt-0.5">
-      <button type="button" className="text-[10px] font-medium text-[#004693] hover:underline" onClick={() => setAbierto((v) => !v)} aria-expanded={abierto}>
-        {abierto ? 'Ocultar cálculo' : 'Ver cómo se calculó'}
-      </button>
-      {abierto && (
-        <dl className="mt-1 space-y-0.5 rounded border border-gray-100 bg-gray-50 px-2 py-1.5 text-[10px] leading-snug text-gray-600">
-          <div><dt className="inline font-semibold">Proyección: </dt><dd className="inline">{proyeccion}</dd></div>
-          {retencion && <div><dt className="inline font-semibold">Retención del mes: </dt><dd className="inline">{retencion}</dd></div>}
-          <div className="text-gray-400">Procedimiento del Reglamento de la Ley del Impuesto a la Renta, art. 40 (divisores 12, 9, 8, 5, 4 y ajuste en diciembre).</div>
-        </dl>
-      )}
-    </div>
-  );
-}
-
-const CODIGOS_RETENCION = ['AFP_APORTE_OBLIGATORIO', 'AFP_PRIMA_SEGURO', 'AFP_COMISION', 'ONP', 'RENTA_5TA', 'RETENCION_RENTA_4TA'];
-const CODIGOS_PROVISION = ['CTS_PROVISION', 'GRATIFICACION_LEGAL', 'BONIFICACION_EXTRAORDINARIA', 'VACACIONES_PROVISION'];
-
-function BloqueConceptos({ titulo, lineas, tono, total = false, nota = null }) {
+function BloqueConceptos({ titulo, lineas, tono }) {
   if (!lineas?.length) {
     return null;
   }
@@ -189,7 +159,7 @@ function BloqueConceptos({ titulo, lineas, tono, total = false, nota = null }) {
           <div key={linea.id} className="flex items-baseline justify-between gap-2 py-1 first:pt-0 last:pb-0">
             <div className="min-w-0">
               <span className="text-xs font-medium text-gray-800">{linea.nombre}</span>
-              {linea.codigo === 'RENTA_5TA' ? <DetalleQuinta formula={linea.formula_texto} /> : linea.formula_texto && (
+              {linea.formula_texto && (
                 <span className="block truncate text-[10px] leading-tight text-gray-400" title={linea.formula_texto}>
                   {linea.formula_texto}
                 </span>
@@ -199,13 +169,6 @@ function BloqueConceptos({ titulo, lineas, tono, total = false, nota = null }) {
           </div>
         ))}
       </div>
-      {total && lineas.length > 1 && (
-        <div className="mt-1 flex justify-between border-t border-gray-100 pt-1 text-xs font-semibold">
-          <span className="text-gray-700">Total</span>
-          <span className={tono}>{soles(lineas.reduce((t, l) => t + Number(l.monto || 0), 0))}</span>
-        </div>
-      )}
-      {nota && <p className="mt-1 text-[10px] text-gray-400">{nota}</p>}
     </div>
   );
 }
@@ -247,34 +210,18 @@ function DetalleBoleta({ boletaId, verBoleta }) {
       }, ...egresos]
     : egresos;
   const aportaciones = conceptos.filter((c) => c.tipo === 'aportacion');
-  // Figma sección 20: retenciones legales separadas de otros descuentos, y el
-  // aporte del empleador (EsSalud) separado de las provisiones referenciales.
-  const retenciones = egresosVisibles.filter((c) => CODIGOS_RETENCION.includes(c.codigo));
-  const otrosDescuentos = egresosVisibles.filter((c) => !CODIGOS_RETENCION.includes(c.codigo));
-  const aporteEmpleador = aportaciones.filter((c) => !CODIGOS_PROVISION.includes(c.codigo));
-  const provisiones = aportaciones.filter((c) => CODIGOS_PROVISION.includes(c.codigo));
 
   return (
     <div className="space-y-2 bg-gray-50 p-2.5">
-      {avisosLegales(detalle.alertas).length > 0 && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700" role="alert">
-          <p className="mb-0.5 font-semibold">Revisión legal</p>
-          {avisosLegales(detalle.alertas).map((aviso) => <p key={aviso.clave}>{aviso.texto}</p>)}
-        </div>
-      )}
-      {(detalle.alertas ?? []).filter((a) => !avisosLegales([a]).length).length > 0 && (
+      {detalle.alertas?.length > 0 && (
         <div className="rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-[11px] text-orange-700">
-          {detalle.alertas.filter((a) => !avisosLegales([a]).length).map((alerta, i) => <p key={i}>⚠ {alerta}</p>)}
+          {detalle.alertas.map((alerta, i) => <p key={i}>⚠ {alerta}</p>)}
         </div>
       )}
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
-        <BloqueConceptos titulo="Ingresos" lineas={ingresos} tono="text-green-600" total />
-        <div className="space-y-2">
-          <BloqueConceptos titulo="Retenciones al trabajador" lineas={retenciones} tono="text-red-600" total />
-          <BloqueConceptos titulo="Otros descuentos" lineas={otrosDescuentos} tono="text-red-500" total />
-        </div>
-        <BloqueConceptos titulo="Aporte del empleador" lineas={aporteEmpleador} tono="text-blue-600" total nota="Se paga a SUNAT con el PLAME." />
-        <BloqueConceptos titulo="Provisiones · referencial" lineas={provisiones} tono="text-gray-500" total nota="No forma parte del pago del mes." />
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
+        <BloqueConceptos titulo="Ingresos" lineas={ingresos} tono="text-green-600" />
+        <BloqueConceptos titulo="Egresos / descuentos" lineas={egresosVisibles} tono="text-red-600" />
+        <BloqueConceptos titulo="Aportaciones del empleador" lineas={aportaciones} tono="text-blue-600" />
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-0.5 rounded-lg border border-gray-100 bg-white px-2.5 py-1.5 text-[10px] text-gray-400">
         <span>Versión {detalle.version}</span>
@@ -305,7 +252,6 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
     aportesPrevisionales, aportesPrevisionalesLoading, fetchAportesPrevisionales,
     fetchPlameValidacion, exportarPlame,
     fetchAfpNetValidacion, exportarAfpNet,
-    exportarPlanillaExcel,
     exportarPlanillaPagadaExcel,
     exportarReporteEjecutivoExcel,
     exportarComplementariasExcel,
@@ -317,13 +263,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
   } = useRemuneraciones();
 
   const [cicloId, setCicloId] = useState(null);
-  const [tabActiva, setTabActiva] = useState('resumen');
-  // Ciclos: "Por empresa" (pedido del stakeholder) o la lista de todos los ciclos del MVP.
-  const [vistaCiclos, setVistaCiclos] = useState('empresa');
-  // Planilla: la del ciclo elegido o el Proyectado de todas las empresas (antes pestaña aparte).
-  const [vistaPlanilla, setVistaPlanilla] = useState('ciclo');
-  // Ajustes agrupa lo que antes eran 4 pestañas sueltas (propuestas, consumo de comida, pagos semanales y clases).
-  const [vistaAjustes, setVistaAjustes] = useState(null);
+  const [tabActiva, setTabActiva] = useState('previsualizacion');
   const [nuevoCicloOpen, setNuevoCicloOpen] = useState(false);
   const [cicloEditar, setCicloEditar] = useState(null);
   const [cicloCorteEditar, setCicloCorteEditar] = useState(null);
@@ -359,18 +299,6 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
   const [seleccionandoTodas, setSeleccionandoTodas] = useState(false);
   const [boletaImprimirId, setBoletaImprimirId] = useState(null);
   const [imprimirMasivoOpen, setImprimirMasivoOpen] = useState(false);
-  // Boletas que imprime el modal masivo: las seleccionadas o, desde Exportar › Boletas en PDF, todas las aprobadas y pagadas.
-  const [boletasImprimirIds, setBoletasImprimirIds] = useState([]);
-  // Filas con el detalle abierto (ícono ojo o flecha de la fila).
-  const [filasAbiertas, setFilasAbiertas] = useState([]);
-  const alternarDetalle = (id) => setFilasAbiertas((abiertas) => (abiertas.includes(id) ? abiertas.filter((x) => x !== id) : [...abiertas, id]));
-  const [aprobandoTodas, setAprobandoTodas] = useState(false);
-  // Boletas que envía el modal de correo: las seleccionadas o la de una fila.
-  const [boletasCorreoIds, setBoletasCorreoIds] = useState([]);
-  const [retencionColaborador, setRetencionColaborador] = useState(null);
-  const abrirEnvioCorreo = (ids) => { setBoletasCorreoIds(ids); setEnviarBoletasCorreoOpen(true); };
-  const [preparandoEnvio, setPreparandoEnvio] = useState(false);
-  const [exportandoPlanillaCiclo, setExportandoPlanillaCiclo] = useState(false);
   const [comprobanteRhBoletaId, setComprobanteRhBoletaId] = useState(null);
   const [guardandoComprobanteRh, setGuardandoComprobanteRh] = useState(false);
   const [plameModalOpen, setPlameModalOpen] = useState(false);
@@ -380,8 +308,6 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
   const [bbvaNetCashModalOpen, setBbvaNetCashModalOpen] = useState(false);
   const [resumenContableModalOpen, setResumenContableModalOpen] = useState(false);
   const [complementariasModalOpen, setComplementariasModalOpen] = useState(false);
-  const [importarConceptosOpen, setImportarConceptosOpen] = useState(false);
-  const [pagoMasivoOpen, setPagoMasivoOpen] = useState(false);
 
   const puedeVer = user?.permisos?.includes('nominas.ver');
   const puedeGestionarCiclos = user?.permisos?.includes('nominas.gestionar_ciclos');
@@ -435,14 +361,6 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
   }, [cicloId, tipoFiltro, busquedaPlanilla]);
 
   const cicloActivo = ciclos.find((c) => c.id === cicloId);
-  const opcionesAjustes = [
-    ...(puedeGestionarCiclos ? [{ label: 'Propuestas de gerencia', value: 'propuestas' }] : []),
-    ...(puedeVer ? [{ label: 'Consumo de comida', value: 'consumo' }] : []),
-    { label: 'Pagos semanales', value: 'pagos-semanales' },
-    // Pago por clases: opt-in por empresa (Configuraciones → Empresas → «Pago por clases habilitado»).
-    ...(user?.empresa?.pago_por_clases_habilitado ? [{ label: 'Clases dictadas', value: 'clases' }] : []),
-  ];
-  const vistaAjustesValida = opcionesAjustes.some((o) => o.value === vistaAjustes) ? vistaAjustes : opcionesAjustes[0]?.value;
 
   /**
    * El selector de ciclo lista los de TODAS las empresas que el usuario
@@ -690,39 +608,6 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
     });
   };
 
-  const handleExportarPlanillaCiclo = async () => {
-    if (!cicloActivo) return;
-    setExportandoPlanillaCiclo(true);
-    try {
-      await exportarPlanillaExcel(cicloActivo.id);
-      message.success('Excel de la planilla generado');
-    } catch {
-      message.error('No se pudo generar el Excel de la planilla');
-    } finally {
-      setExportandoPlanillaCiclo(false);
-    }
-  };
-
-  const handleBoletasPdf = async () => {
-    if (!cicloActivo) return;
-    if (boletasSeleccionadas.length > 0) {
-      setBoletasImprimirIds(boletasSeleccionadas);
-      setImprimirMasivoOpen(true);
-      return;
-    }
-    try {
-      const ids = await fetchBoletasExportablesIds(cicloActivo.id, tipoFiltro, busquedaPlanilla);
-      if (ids.length === 0) {
-        message.info('Todavía no hay boletas aprobadas o pagadas. Aprueba las boletas o márcalas en la tabla.');
-        return;
-      }
-      setBoletasImprimirIds(ids);
-      setImprimirMasivoOpen(true);
-    } catch {
-      message.error('No se pudieron preparar las boletas');
-    }
-  };
-
   const handleExportarPlanillaPagada = async () => {
     if (!cicloActivo) return;
 
@@ -778,41 +663,6 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
           fetchCiclos();
         } catch (err) {
           message.error(err.response?.data?.errors ? Object.values(err.response.data.errors)[0][0] : 'No se pudieron aprobar las boletas seleccionadas');
-        }
-      },
-    });
-  };
-
-  // "Aprobar las N calculadas" del avance: todas las calculadas del filtro, no solo la página.
-  const handleAprobarTodasCalculadas = async () => {
-    setAprobandoTodas(true);
-    let ids = [];
-    try {
-      ids = await fetchBoletasExportablesIds(cicloId, tipoFiltro, busquedaPlanilla, 'calculada');
-    } catch {
-      message.error('No se pudieron obtener las boletas calculadas');
-      setAprobandoTodas(false);
-      return;
-    }
-    setAprobandoTodas(false);
-    if (ids.length === 0) {
-      message.info('No hay boletas calculadas por aprobar');
-      return;
-    }
-    modal.confirm({
-      title: `Aprobar ${ids.length} boleta(s) calculada(s)`,
-      content: 'Revisa antes la revisión legal y el detalle de las boletas. Una vez aprobadas, se pueden pagar y cerrar el período.',
-      okText: 'Aprobar',
-      cancelText: 'Cancelar',
-      onOk: async () => {
-        try {
-          const resultado = await aprobarBoletasMasivo(cicloId, ids);
-          message.success(`${resultado.procesadas} boleta(s) aprobada(s).`);
-          setBoletasSeleccionadas([]);
-          recargar();
-          fetchCiclos();
-        } catch (err) {
-          message.error(err.response?.data?.errors ? Object.values(err.response.data.errors)[0][0] : 'No se pudieron aprobar las boletas');
         }
       },
     });
@@ -1099,156 +949,119 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
           </Avatar>
           <div className="min-w-0">
             <p className="truncate font-semibold text-gray-900">{boleta.colaborador?.nombre_completo}</p>
-            <p className="truncate text-xs text-gray-400">
-              {boleta.colaborador?.cargo ?? boleta.colaborador?.legajo}
-              {boleta.regimen_laboral === 'Locacion de Servicios' && ' · Recibo por honorarios'}
-              {resumenAsistencia(boleta) && ` · ${resumenAsistencia(boleta)}`}
-            </p>
+            <p className="truncate text-xs text-gray-400">{boleta.colaborador?.cargo ?? boleta.colaborador?.legajo}</p>
             {boleta.colaborador?.fecha_cese && (
               <p className="text-xs font-semibold text-red-600">Cesado el {boleta.colaborador.fecha_cese.split('-').reverse().join('/')}</p>
             )}
-            {avisosLegales(boleta.alertas).map((aviso) => (
-              <Tooltip key={aviso.clave} title={aviso.texto}>
-                <Tag color="red" className="mt-0.5 text-[10px]">{aviso.etiqueta}</Tag>
-              </Tooltip>
-            ))}
           </div>
         </div>
       ),
     },
+    { title: 'Empresa', key: 'empresa', width: 160, render: (_, b) => <span className="font-semibold text-gray-700">{b.colaborador?.empresa}</span> },
     {
-      title: 'Ingresos',
-      dataIndex: 'total_ingresos',
-      width: 130,
-      align: 'right',
-      render: (v) => <span className="text-gray-800">{soles(v)}</span>,
-    },
-    {
-      title: 'Retenciones',
-      key: 'retenciones',
-      width: 150,
-      align: 'right',
-      render: (_, b) => {
-        const retenciones = b.total_retenciones ?? b.total_egresos;
-        const otros = Math.max(0, Number(b.total_egresos ?? 0) - Number(retenciones ?? 0));
-        return (
-          <div>
-            <span className="text-red-500">{soles(retenciones)}</span>
-            {otros > 0.004 && <p className="text-[11px] text-gray-400">+ {soles(otros)} otros desc.</p>}
-          </div>
-        );
-      },
-    },
-    { title: 'Neto', dataIndex: 'neto_a_pagar', width: 130, align: 'right', render: (v) => <span className="font-semibold text-gray-900">{soles(v)}</span> },
-    {
-      title: <Tooltip title="Aporte del empleador (EsSalud o SIS). No se descuenta al trabajador.">EsSalud</Tooltip>,
-      key: 'essalud',
+      title: 'Tipo',
+      key: 'tipo',
       width: 110,
-      align: 'right',
-      render: (_, b) => <span className="text-blue-600">{b.aporte_empleador == null ? '—' : soles(b.aporte_empleador)}</span>,
+      render: (_, b) => (
+        <Tag color={b.regimen_laboral === 'Locacion de Servicios' ? 'purple' : 'blue'}>
+          {regimenLabel(b.regimen_laboral)}
+        </Tag>
+      ),
     },
+    { title: 'Sueldo base', dataIndex: 'sueldo_basico', width: 120, render: soles },
+    {
+      title: 'Faltas',
+      key: 'faltas',
+      width: 90,
+      render: (_, b) => celdaAsistencia(b.dias_falta, b.asistencia_procesada),
+    },
+    {
+      title: 'Tardanza (min)',
+      key: 'tardanza',
+      width: 110,
+      render: (_, b) => celdaAsistencia(b.minutos_tardanza, b.asistencia_procesada),
+    },
+    { title: 'Total ingresos', dataIndex: 'total_ingresos', width: 130, render: (v) => <span className="text-green-600">{soles(v)}</span> },
+    { title: 'Descuentos', dataIndex: 'total_egresos', width: 120, render: (v) => <span className="text-red-500">{soles(v)}</span> },
+    { title: 'Neto', dataIndex: 'neto_a_pagar', width: 130, render: (v) => <span className="font-semibold text-gray-900">{soles(v)}</span> },
     {
       title: 'Estado',
       dataIndex: 'estado',
       width: 110,
-      render: (estado) => <Tag color={ESTADO_COLOR[estado] ?? 'default'}>{ETIQUETA_ESTADO_BOLETA[estado] ?? estado}</Tag>,
+      render: (estado) => <Tag color={ESTADO_COLOR[estado] ?? 'default'}>{estado}</Tag>,
     },
     {
       title: 'Correo',
       key: 'envio_correo',
-      width: 120,
+      width: 130,
       render: (_, b) => <EstadoEnvioCorreo envio={b.envio_correo} boleta={b} />,
     },
     {
       title: 'Acciones',
       key: 'acciones',
-      width: 210,
-      // Jerarquía (pedido de Pieri): 1) la acción principal según el estado,
-      // visible con texto; 2) las frecuentes como íconos (ver detalle y
-      // descargar); 3) el resto en ⋯, agrupado y ordenado por uso.
-      render: (_, boleta) => {
-        const esRh = boleta.regimen_laboral === 'Locacion de Servicios';
-        const anio = anioDeLaBoleta(boleta);
-        const suspensionPendiente = esRh && puedeGestionarCiclos && anio && !(boleta.colaborador?.suspension_renta_4ta_confirmada_anios ?? []).includes(anio);
-        // Correo: solo boletas pagadas de planilla (los locadores tienen RH). "Al día" = enviada o en cola y sin cambios después.
-        const aplicaCorreo = boleta.estado === 'pagada' && !esRh && puedeAprobar;
-        const correoEnviado = Boolean(boleta.envio_correo) && boleta.envio_correo.estado !== 'fallido' && !boleta.envio_correo.desactualizada;
-        const principal = (() => {
-          if (boleta.estado === 'calculada' && puedeAprobar) return { texto: 'Aprobar', icono: <CheckCircleOutlined />, onClick: () => handleAprobar(boleta) };
-          if (boleta.estado === 'aprobada' && puedePagar) return { texto: 'Marcar pagada', icono: <BankOutlined />, onClick: () => handlePagar(boleta) };
-          if (aplicaCorreo && !correoEnviado) return { texto: 'Enviar', icono: <MailOutlined />, onClick: () => abrirEnvioCorreo([boleta.id]), clave: 'correo' };
-          return null;
-        })();
-        const grupos = [
-          {
-            key: 'ajustar',
-            type: 'group',
-            label: 'Ajustar esta boleta',
-            children: [
-              ...(boleta.estado === 'calculada' && puedeCalcular ? [{ key: 'he', icon: <ClockCircleOutlined />, label: 'Agregar horas extra y recalcular', onClick: () => setBoletaHorasExtra(boleta) }] : []),
-              { key: 'conceptos', icon: <WalletOutlined />, label: esRh ? 'Registrar descuento' : 'Bono, descuento o reintegro', disabled: !puedeGestionarCiclos, onClick: () => abrirConceptos(boleta) },
-            ],
-          },
-          {
-            key: 'documentos',
-            type: 'group',
-            label: 'Documentos y envío',
-            children: [
-              ...(aplicaCorreo && principal?.clave !== 'correo'
-                ? [{ key: 'correo', icon: <MailOutlined />, label: correoEnviado ? 'Reenviar por correo' : 'Enviar por correo', onClick: () => abrirEnvioCorreo([boleta.id]) }]
-                : []),
-              ...(!esRh && puedeAprobar && boleta.estado !== 'pagada'
-                ? [{ key: 'correo-pendiente', icon: <MailOutlined />, disabled: true, label: <span title="Disponible cuando la boleta esté pagada">Enviar por correo <span className="text-xs">(al pagar)</span></span> }]
-                : []),
-              ...(esRh ? [{ key: 'rh', icon: <FileTextOutlined />, label: 'Comprobante de honorarios (RH)', disabled: !puedeGestionarCiclos, onClick: () => setComprobanteRhBoletaId(boleta.id) }] : []),
-            ],
-          },
-          {
-            key: 'colaborador',
-            type: 'group',
-            label: 'Datos del colaborador',
-            children: esRh
-              ? (suspensionPendiente ? [{ key: 'suspension', icon: <FileProtectOutlined />, label: `Confirmar suspensión de 4ta (${anio})`, onClick: () => setSuspensionBoleta(boleta) }] : [])
-              : [
-                { key: 'config', icon: <SettingOutlined />, label: 'Configuración de planilla', disabled: !puedeGestionarCiclos, onClick: () => abrirConfiguracion(boleta) },
-                { key: 'retencion', icon: <AuditOutlined />, label: 'Retención judicial', onClick: () => setRetencionColaborador(boleta.colaborador) },
-              ],
-          },
-        ].filter((g) => g.children.length > 0);
-        const items = grupos.flatMap((g, i) => (i === 0 ? [g] : [{ type: 'divider', key: `d-${g.key}` }, g]));
-        return (
-          <div className="flex items-center justify-end gap-0.5">
-            {principal && (
-              <Button size="small" icon={principal.icono} onClick={principal.onClick} className="mr-1">
-                {principal.texto}
-              </Button>
-            )}
-            <Tooltip title={filasAbiertas.includes(boleta.id) ? 'Ocultar detalle' : 'Ver detalle'}>
-              <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Ver detalle" onClick={() => alternarDetalle(boleta.id)} />
+      width: 230,
+      render: (_, boleta) => (
+        <div className="flex items-center gap-1">
+          <Tooltip title={boleta.estado === 'pagada' ? 'Descargar boleta oficial' : 'Vista previa — documento no oficial (aún no está pagada)'}>
+            <Button
+              size="small"
+              type="text"
+              icon={<DownloadOutlined />}
+              onClick={() => setBoletaImprimirId(boleta.id)}
+            />
+          </Tooltip>
+          {/* Honorarios: solo se confirma, una vez por año, la constancia de
+              suspensión de 4ta; confirmada, el ícono desaparece. Planilla
+              conserva la configuración (régimen, ONP/AFP, asignación). */}
+          {boleta.regimen_laboral === 'Locacion de Servicios' ? (
+            puedeGestionarCiclos && anioDeLaBoleta(boleta) && !(boleta.colaborador?.suspension_renta_4ta_confirmada_anios ?? []).includes(anioDeLaBoleta(boleta)) && (
+              <Tooltip title={`Confirmar suspensión de retenciones de 4ta (${anioDeLaBoleta(boleta)})`}>
+                <Button size="small" type="text" icon={<FileProtectOutlined />} className="text-amber-600" onClick={() => setSuspensionBoleta(boleta)} />
+              </Tooltip>
+            )
+          ) : (
+            <Tooltip title="Configuración de planilla">
+              <Button size="small" type="text" icon={<SettingOutlined />} onClick={() => abrirConfiguracion(boleta)} disabled={!puedeGestionarCiclos} />
             </Tooltip>
-            <Tooltip title={boleta.estado === 'pagada' ? 'Descargar boleta oficial' : 'Vista previa (no oficial hasta que esté pagada)'}>
-              <Button size="small" type="text" icon={<DownloadOutlined />} aria-label="Descargar boleta" onClick={() => setBoletaImprimirId(boleta.id)} />
+          )}
+          {boleta.estado === 'calculada' && puedeCalcular && (
+            <Tooltip title="Agregar horas extra y recalcular esta boleta">
+              <Button size="small" type="text" icon={<ClockCircleOutlined />} onClick={() => setBoletaHorasExtra(boleta)} />
             </Tooltip>
-            <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
-              <Badge dot={Boolean(suspensionPendiente)} offset={[-4, 4]}>
-                <Button size="small" type="text" icon={<EllipsisOutlined />} aria-label="Más acciones" />
-              </Badge>
-            </Dropdown>
-          </div>
-        );
-      },
+          )}
+          <Tooltip title={boleta.regimen_laboral === 'Locacion de Servicios' ? 'Registrar descuento (adelanto, error operativo, compra de mercadería)' : 'Registrar comisión / bono / adelanto / descuento'}>
+            <Button size="small" type="text" icon={<WalletOutlined />} onClick={() => abrirConceptos(boleta)} disabled={!puedeGestionarCiclos} />
+          </Tooltip>
+          {boleta.regimen_laboral === 'Locacion de Servicios' && (
+            <Tooltip title="Comprobante de honorarios (RH)">
+              <Button size="small" type="text" icon={<FileTextOutlined />} onClick={() => setComprobanteRhBoletaId(boleta.id)} disabled={!puedeGestionarCiclos} />
+            </Tooltip>
+          )}
+          {boleta.estado === 'calculada' && puedeAprobar && (
+            <Tooltip title="Aprobar boleta">
+              <Button size="small" type="text" icon={<CheckCircleOutlined />} onClick={() => handleAprobar(boleta)} />
+            </Tooltip>
+          )}
+          {boleta.estado === 'aprobada' && puedePagar && (
+            <Tooltip title="Marcar como pagada">
+              <Button size="small" type="text" icon={<BankOutlined />} onClick={() => handlePagar(boleta)} />
+            </Tooltip>
+          )}
+        </div>
+      ),
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [puedeGestionarCiclos, puedeCalcular, puedeAprobar, puedePagar, ciclos, filasAbiertas]);
+  ], [puedeGestionarCiclos, puedeCalcular, puedeAprobar, puedePagar, ciclos]);
 
   if (!puedeVer) {
     return <Empty description="No tienes permiso para ver Gestión de Remuneraciones" className="mt-16" />;
   }
 
   return (
-    <div className="space-y-4 font-manrope">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          <EmpresaActivaFiltro user={user} onUserRefresh={onUserRefresh} />
           <Select
             size="middle"
             className="w-72"
@@ -1278,30 +1091,84 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
             ]}
           />
         </div>
+        {cicloActivo && (
+          <div className="flex flex-wrap items-center gap-2">
+            {puedeCalcular && ['abierto', 'calculado', 'reabierto'].includes(cicloActivo.estado) && (
+              <Button type="primary" icon={<ReloadOutlined />} loading={calculando} onClick={() => handleCalcular(cicloActivo, cicloActivo.estado !== 'abierto' ? 'Recálculo de planilla' : undefined)}>
+                {cicloActivo.estado !== 'abierto' ? 'Recalcular planilla' : 'Calcular planilla'}
+              </Button>
+            )}
+            {puedeCerrarPeriodo && ['abierto', 'calculado', 'reabierto'].includes(cicloActivo.estado) && (
+              <Button icon={<LockOutlined />} onClick={() => handleCerrar(cicloActivo)}>Cerrar período</Button>
+            )}
+            {puedeCerrarPeriodo && cicloActivo.estado === 'cerrado' && (
+              <Button icon={<UnlockOutlined />} onClick={() => handleReabrir(cicloActivo)}>Reabrir período</Button>
+            )}
+            {puedePagar && cicloActivo.estado === 'cerrado' && (
+              <Button icon={<DollarCircleOutlined />} onClick={() => handleMarcarPagado(cicloActivo)}>Marcar como pagado</Button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <MenusAccionesCiclo
-          ciclo={cicloActivo}
-          totalBoletas={resumen?.total_colaboradores ?? 0}
-          seleccionadas={boletasSeleccionadas.length}
-          exportando={exportandoPlanillaCiclo || exportandoPlanilla || exportandoComplementarias}
-          acciones={{
-            excelPlanilla: handleExportarPlanillaCiclo,
-            boletasPdf: handleBoletasPdf,
-            comisionesHe: () => setReporteComisionesHeOpen(true),
-            resumenContable: () => setResumenContableModalOpen(true),
-            excelPagada: handleExportarPlanillaPagada,
-            excelReintegros: handleExportarComplementarias,
-            plame: () => setPlameModalOpen(true),
-            afpnet: () => setAfpNetModalOpen(true),
-            telecredito: () => setTelecreditoBcpModalOpen(true),
-            bbva: () => setBbvaNetCashModalOpen(true),
-            pagoMasivo: puedePagar ? () => setPagoMasivoOpen(true) : null,
-            importarRh: () => setImportarRhOpen(true),
-            complementaria: () => setComplementariasModalOpen(true),
-          }}
-        />
+        <Tooltip title={cicloActivo ? '' : 'Selecciona un ciclo remunerativo primero'}>
+          <Button icon={<FilePdfOutlined />} disabled={!cicloActivo} onClick={() => setPlameModalOpen(true)}>
+            PDT PLAME
+          </Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo ? 'Importa comprobantes RH por documento dentro de esta empresa y ciclo' : 'Selecciona un ciclo'}>
+          <Button icon={<UploadOutlined />} disabled={!cicloActivo} onClick={() => setImportarRhOpen(true)}>Importar RH</Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo?.estado === 'pagado' ? 'Regulariza diferencias sin modificar la planilla pagada' : 'Disponible para ciclos pagados'}>
+          <Button icon={<PlusOutlined />} disabled={cicloActivo?.estado !== 'pagado'} onClick={() => setComplementariasModalOpen(true)}>
+            Planilla complementaria
+          </Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo?.estado === 'pagado' ? 'Exporta el resumen y detalle histórico del ciclo pagado' : 'Disponible para ciclos pagados'}>
+          <Button
+            icon={<FileExcelOutlined />}
+            disabled={cicloActivo?.estado !== 'pagado'}
+            loading={exportandoPlanilla}
+            onClick={handleExportarPlanillaPagada}
+          >
+            Excel planilla pagada
+          </Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo?.estado === 'pagado' ? 'Exporta el detalle de todos los reintegros del ciclo' : 'Disponible para ciclos pagados'}>
+          <Button
+            icon={<FileExcelOutlined />}
+            disabled={cicloActivo?.estado !== 'pagado'}
+            loading={exportandoComplementarias}
+            onClick={handleExportarComplementarias}
+          >
+            Excel reintegros
+          </Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo ? 'Comisiones y horas extra de las planillas complementarias, por rango de meses' : 'Selecciona un ciclo remunerativo primero'}>
+          <Button
+            icon={<FileExcelOutlined />}
+            disabled={!cicloActivo}
+            onClick={() => setReporteComisionesHeOpen(true)}
+          >
+            Reporte comisiones y HE
+          </Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo ? '' : 'Selecciona un ciclo remunerativo primero'}>
+          <Button icon={<FileProtectOutlined />} disabled={!cicloActivo} onClick={() => setAfpNetModalOpen(true)}>
+            AFPnet
+          </Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo ? '' : 'Selecciona un ciclo remunerativo primero'}>
+          <Button icon={<CreditCardOutlined />} disabled={!cicloActivo} onClick={() => setTelecreditoBcpModalOpen(true)}>
+            Telecrédito BCP
+          </Button>
+        </Tooltip>
+        <Tooltip title={cicloActivo ? '' : 'Selecciona un ciclo remunerativo primero'}>
+          <Button icon={<BankOutlined />} disabled={!cicloActivo} onClick={() => setBbvaNetCashModalOpen(true)}>
+            BBVA Net Cash
+          </Button>
+        </Tooltip>
         <Tooltip
           title={!cicloActivo ? 'Selecciona un ciclo remunerativo primero'
             : cicloActivo.estado === 'calculado' ? 'Comisiones para varios colaboradores: entran a la boleta y se pagan con el sueldo'
@@ -1317,52 +1184,19 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
             Comisiones
           </Button>
         </Tooltip>
+        <Button icon={<BarChartOutlined />} onClick={() => setResumenContableModalOpen(true)}>
+          Resumen Contable
+        </Button>
       </div>
 
-      {cicloActivo && (
-        <CierrePlanilla
-          ciclo={cicloActivo}
-          resumen={resumen}
-          calculando={calculando}
-          permisos={{
-            calcular: puedeCalcular,
-            aprobar: puedeAprobar,
-            cerrar: puedeCerrarPeriodo,
-            pagar: puedePagar,
-            telecredito: puedeExportarTelecredito,
-            bbva: puedeExportarBbvaNetCash,
-          }}
-          acciones={{
-            calcular: () => handleCalcular(cicloActivo, cicloActivo.estado !== 'abierto' ? 'Recálculo de planilla' : undefined),
-            cerrar: () => handleCerrar(cicloActivo),
-            reabrir: () => handleReabrir(cicloActivo),
-            marcarPagado: () => handleMarcarPagado(cicloActivo),
-            verPlanilla: () => setTabActiva('planilla'),
-            aprobarTodas: handleAprobarTodasCalculadas,
-            aprobandoTodas,
-            telecredito: () => setTelecreditoBcpModalOpen(true),
-            bbva: () => setBbvaNetCashModalOpen(true),
-            pagoMasivo: () => setPagoMasivoOpen(true),
-            afpnet: () => setAfpNetModalOpen(true),
-            plame: () => setPlameModalOpen(true),
-            boletasPdf: handleBoletasPdf,
-            preparandoEnvio,
-            // Todas las boletas del ciclo (aprobadas o pagadas); el modal de
-            // envío y el backend omiten locadores y a quien no tiene correo.
-            enviarBoletas: async () => {
-              setPreparandoEnvio(true);
-              try {
-                const ids = await fetchBoletasExportablesIds(cicloId, null, '');
-                if (ids.length === 0) message.info('No hay boletas pagadas para enviar');
-                else abrirEnvioCorreo(ids);
-              } catch {
-                message.error('No se pudieron preparar las boletas para el envío');
-              } finally {
-                setPreparandoEnvio(false);
-              }
-            },
-          }}
-        />
+      {resumen && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <TarjetaStat icono={<TeamOutlined />} valor={resumen.total_colaboradores} etiqueta="Colaboradores en planilla" color="bg-agento-blue-light text-agento-blue" />
+          <TarjetaStat icono={<DollarCircleOutlined />} valor={soles(resumen.total_ingresos)} etiqueta="Total ingresos" color="bg-green-50 text-green-600" />
+          <TarjetaStat icono={<WalletOutlined />} valor={soles(resumen.total_egresos)} etiqueta="Total descuentos" color="bg-red-50 text-red-500" />
+          <TarjetaStat icono={<BankOutlined />} valor={soles(resumen.total_aportaciones)} etiqueta="Aportaciones empleador" color="bg-blue-50 text-blue-600" />
+          <TarjetaStat icono={<CheckCircleOutlined />} valor={soles(resumen.neto_a_pagar)} etiqueta="Neto a pagar" color="bg-gray-100 text-gray-700" />
+        </div>
       )}
 
       <Tabs
@@ -1370,191 +1204,188 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
         onChange={setTabActiva}
         items={[
           {
-            key: 'resumen',
-            label: 'Resumen',
+            key: 'previsualizacion',
+            label: 'Proyectado de planilla',
             children: (
-              <ResumenCicloTab
-                cicloId={cicloId}
-                refrescarCon={`${cicloActivo?.estado ?? ''}-${cicloActivo?.calculo_estado ?? ''}-${resumen?.total_colaboradores ?? 0}-${resumen?.neto_a_pagar ?? 0}`}
-                onIrATab={setTabActiva}
+              <ProyectadoPlanillaTab
+                previsualizacion={previsualizacion}
+                previsualizacionLoading={previsualizacionLoading}
+                fetchPrevisualizacion={fetchPrevisualizacion}
+                exportarPrevisualizacionExcel={exportarPrevisualizacionExcel}
+                fetchPrevisualizacionDatosReporte={fetchPrevisualizacionDatosReporte}
               />
             ),
-          },          {
-            key: 'planilla',
-            label: 'Planilla',
-            children: (
-              <div>
-                <Segmented
-                  className="mb-4"
-                  value={vistaPlanilla}
-                  onChange={setVistaPlanilla}
-                  options={[{ label: 'Planilla del ciclo', value: 'ciclo' }, { label: 'Proyectado de todas las empresas', value: 'proyectado' }]}
-                />
-                {vistaPlanilla === 'proyectado' ? (
-                  <ProyectadoPlanillaTab
-                    previsualizacion={previsualizacion}
-                    previsualizacionLoading={previsualizacionLoading}
-                    fetchPrevisualizacion={fetchPrevisualizacion}
-                    exportarPrevisualizacionExcel={exportarPrevisualizacionExcel}
-                    fetchPrevisualizacionDatosReporte={fetchPrevisualizacionDatosReporte}
-                  />
-                ) : cicloId ? (
-                  <div className="space-y-3">
-                    <PagosDelMesBar
-                      ciclo={cicloActivo}
-                      puedeGestionar={puedeGestionarCiclos}
-                      onCargarExcel={() => setImportarConceptosOpen(true)}
-                      onAbrirComplementarias={() => setComplementariasModalOpen(true)}
-                    />
-                    <Input.Search
-                      allowClear
-                      placeholder="Buscar colaborador por nombre o cargo"
-                      className="w-72"
-                      value={busquedaPlanilla}
-                      onChange={(e) => setBusquedaPlanilla(e.target.value)}
-                    />
-                    {resumen && resumen.total_colaboradores > 0 && (
-                      <AvanceAprobacion
-                        porEstado={resumen.por_estado ?? {}}
-                        total={resumen.total_colaboradores}
-                        cicloEstado={cicloActivo?.estado}
-                        puedeAprobar={puedeAprobar}
-                        aprobando={aprobandoTodas}
-                        onAprobarTodas={handleAprobarTodasCalculadas}
-                        puedeSeleccionarExportables={puedeExportarBanco}
-                        seleccionando={seleccionandoTodas}
-                        onSeleccionarExportables={handleSeleccionarTodasExportables}
-                      />
-                    )}
-                    {boletasSeleccionadas.length > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5">
-                        <span className="text-sm font-medium text-blue-900">
-                          {boletasSeleccionadas.length} boleta{boletasSeleccionadas.length === 1 ? '' : 's'} seleccionada{boletasSeleccionadas.length === 1 ? '' : 's'}
-                        </span>
-                        <div className="flex flex-wrap gap-2">
-                          <Button size="small" type="link" onClick={() => setBoletasSeleccionadas([])}>Limpiar</Button>
-
-                          {boletasSeleccionadas.length > 0 && (
-                            <Button size="small" icon={<PrinterOutlined />} onClick={() => { setBoletasImprimirIds(boletasSeleccionadas); setImprimirMasivoOpen(true); }}>
-                              Imprimir {boletasSeleccionadas.length} boleta(s)
-                            </Button>
-                          )}
-                          {puedeAprobar && boletasCorreoSeleccionadas.length > 0 && (
-                            <Button size="small" icon={<MailOutlined />} onClick={() => abrirEnvioCorreo(boletasCorreoSeleccionadas)}>
-                              Enviar boleta por correo ({boletasCorreoSeleccionadas.length})
-                            </Button>
-                          )}
-                          {puedeAprobar && boletasCalculadasSeleccionadas.length > 0 && (
-                            <Button type="primary" size="small" icon={<CheckCircleOutlined />} onClick={handleAprobarMasivo}>
-                              Aprobar {boletasCalculadasSeleccionadas.length} calculada(s)
-                            </Button>
-                          )}
-                          {puedePagar && boletasAprobadasSeleccionadas.length > 0 && (
-                            <Button type="primary" size="small" icon={<BankOutlined />} onClick={handlePagarMasivo}>
-                              Marcar {boletasAprobadasSeleccionadas.length} pagada(s)
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    <Table
-                      rowKey="id"
-                      loading={boletasLoading}
-                      dataSource={boletas}
-                      columns={columnas}
-                      rowClassName={(boleta) => (boleta.colaborador?.fecha_cese ? '[&>td]:!bg-red-50 hover:[&>td]:!bg-red-100' : '')}
-                      scroll={{ x: 1000 }}
-                      rowSelection={puedeSeleccionarBoletas ? {
-                        selectedRowKeys: boletasSeleccionadas,
-                        onChange: (keys, selectedRows) => {
-                          setBoletasSeleccionadas(keys);
-                          setBoletasSeleccionadasDatos((prev) => {
-                            const disponibles = [...prev, ...selectedRows];
-                            return keys.map((id) => disponibles.find((b) => b.id === id)).filter(Boolean);
-                          });
-                        },
-                        preserveSelectedRowKeys: true,
-                        getCheckboxProps: (boleta) => {
-                          if (boleta.estado === 'calculada') return { disabled: !puedeAprobar };
-                          if (boleta.estado === 'aprobada') return { disabled: !puedePagar && !puedeExportarBanco };
-                          return { disabled: (!puedeExportarBanco && !puedeAprobar) || boleta.estado !== 'pagada' };
-                        },
-                      } : undefined}
-                      pagination={{
-                        current: pagination.current,
-                        pageSize: pagination.pageSize,
-                        total: pagination.total,
-                        onChange: (page, pageSize) => fetchBoletas(cicloId, page, pageSize, tipoFiltro, busquedaPlanilla),
-                      }}
-                      expandable={{
-                        expandedRowKeys: filasAbiertas,
-                        onExpandedRowsChange: (keys) => setFilasAbiertas([...keys]),
-                        expandedRowRender: (boleta) => <DetalleBoleta boletaId={boleta.id} verBoleta={verBoleta} />,
-                      }}
-                      summary={() => {
-                        if (!resumen || boletas.length === 0) return null;
-
-                        // Ant Design agrega columnas técnicas para expandir y
-                        // seleccionar filas antes de las columnas declaradas.
-                        const columnasTecnicas = 1 + (puedeSeleccionarBoletas ? 1 : 0);
-                        const indiceIngresos = columnasTecnicas + 1;
-
-                        return (
-                          <Table.Summary fixed>
-                            <Table.Summary.Row>
-                              <Table.Summary.Cell index={0} colSpan={indiceIngresos}><strong>Totales</strong></Table.Summary.Cell>
-                              <Table.Summary.Cell index={indiceIngresos} align="right"><strong className="text-green-600">{soles(resumen.total_ingresos)}</strong></Table.Summary.Cell>
-                              <Table.Summary.Cell index={indiceIngresos + 1} align="right"><strong className="text-red-500">{soles(resumen.total_egresos)}</strong></Table.Summary.Cell>
-                              <Table.Summary.Cell index={indiceIngresos + 2} align="right"><strong>{soles(resumen.neto_a_pagar)}</strong></Table.Summary.Cell>
-                              <Table.Summary.Cell index={indiceIngresos + 3} colSpan={4} />
-                            </Table.Summary.Row>
-                          </Table.Summary>
-                        );
-                      }}
-                      locale={{ emptyText: 'Este ciclo todavía no tiene boletas calculadas' }}
-                    />
-                  </div>
-                ) : (
-                  <Empty description="Selecciona o crea un ciclo remunerativo para comenzar" className="mt-8" />
-                )}
-              </div>
-            ),
           },
-
           {
             key: 'ciclos',
-            label: 'Ciclos',
+            label: 'Ciclos y cálculos',
             children: (
-              <div>
-                <Segmented
-                  className="mb-4"
-                  value={vistaCiclos}
-                  onChange={setVistaCiclos}
-                  options={[{ label: 'Por empresa', value: 'empresa' }, { label: 'Todos los ciclos', value: 'todos' }]}
+              <Table
+                rowKey="id"
+                loading={ciclosLoading}
+                dataSource={ciclos}
+                columns={columnasCiclos}
+                scroll={{ x: 1060 }}
+                pagination={false}
+                locale={{ emptyText: 'Todavía no hay ciclos remunerativos — crea el primero con "Nuevo ciclo"' }}
+              />
+            ),
+          },
+          ...(puedeGestionarCiclos ? [{
+            key: 'propuestas-portal',
+            label: 'Propuestas de gerencia',
+            children: <PropuestasPortalPanel />,
+          }] : []),
+          {
+            key: 'planilla',
+            label: 'Planilla mensual',
+            children: cicloId ? (
+              <div className="space-y-3">
+                <Input.Search
+                  allowClear
+                  placeholder="Buscar colaborador por nombre o cargo"
+                  className="w-72"
+                  value={busquedaPlanilla}
+                  onChange={(e) => setBusquedaPlanilla(e.target.value)}
                 />
-                {vistaCiclos === 'empresa' ? (
-                  <CiclosPorEmpresaPanel
-                    puedeGestionar={puedeGestionarCiclos}
-                    onVerCiclo={(id) => { fetchCiclos().then(() => { setCicloId(id); setTabActiva('resumen'); }); }}
-                    onCiclosGenerados={() => fetchCiclos()}
-                  />
-                ) : (
-                  <Table
-                    rowKey="id"
-                    loading={ciclosLoading}
-                    dataSource={ciclos}
-                    columns={columnasCiclos}
-                    scroll={{ x: 1060 }}
-                    pagination={false}
-                    locale={{ emptyText: 'Todavía no hay ciclos remunerativos — crea el primero con "Nuevo ciclo"' }}
-                  />
+                {(boletasSeleccionadas.length > 0 || puedeExportarBanco) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5">
+                    <span className="text-sm font-medium text-blue-900">{boletasSeleccionadas.length} boleta(s) seleccionada(s)</span>
+                    <div className="flex flex-wrap gap-2">
+                      {puedeExportarBanco && (
+                        <Button size="small" loading={seleccionandoTodas} onClick={handleSeleccionarTodasExportables}>
+                          Seleccionar todas las boletas del filtro
+                        </Button>
+                      )}
+                      {boletasSeleccionadas.length > 0 && (
+                        <Button size="small" onClick={() => setBoletasSeleccionadas([])}>Limpiar seleccion</Button>
+                      )}
+                      {boletasSeleccionadas.length > 0 && (
+                        <Button size="small" icon={<PrinterOutlined />} onClick={() => setImprimirMasivoOpen(true)}>
+                          Imprimir {boletasSeleccionadas.length} boleta(s)
+                        </Button>
+                      )}
+                      {puedeAprobar && boletasCorreoSeleccionadas.length > 0 && (
+                        <Button size="small" icon={<MailOutlined />} onClick={() => setEnviarBoletasCorreoOpen(true)}>
+                          Enviar boleta por correo ({boletasCorreoSeleccionadas.length})
+                        </Button>
+                      )}
+                      {puedeAprobar && boletasCalculadasSeleccionadas.length > 0 && (
+                        <Button type="primary" size="small" icon={<CheckCircleOutlined />} onClick={handleAprobarMasivo}>
+                          Aprobar {boletasCalculadasSeleccionadas.length} calculada(s)
+                        </Button>
+                      )}
+                      {puedePagar && boletasAprobadasSeleccionadas.length > 0 && (
+                        <Button type="primary" size="small" icon={<BankOutlined />} onClick={handlePagarMasivo}>
+                          Marcar {boletasAprobadasSeleccionadas.length} pagada(s)
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 )}
+                <Table
+                  rowKey="id"
+                  loading={boletasLoading}
+                  dataSource={boletas}
+                  columns={columnas}
+                  rowClassName={(boleta) => (boleta.colaborador?.fecha_cese ? '[&>td]:!bg-red-50 hover:[&>td]:!bg-red-100' : '')}
+                  scroll={{ x: 1100 }}
+                  rowSelection={puedeSeleccionarBoletas ? {
+                    selectedRowKeys: boletasSeleccionadas,
+                    onChange: (keys, selectedRows) => {
+                      setBoletasSeleccionadas(keys);
+                      setBoletasSeleccionadasDatos((prev) => {
+                        const disponibles = [...prev, ...selectedRows];
+                        return keys.map((id) => disponibles.find((b) => b.id === id)).filter(Boolean);
+                      });
+                    },
+                    preserveSelectedRowKeys: true,
+                    getCheckboxProps: (boleta) => {
+                      if (boleta.estado === 'calculada') return { disabled: !puedeAprobar };
+                      if (boleta.estado === 'aprobada') return { disabled: !puedePagar && !puedeExportarBanco };
+                      return { disabled: (!puedeExportarBanco && !puedeAprobar) || boleta.estado !== 'pagada' };
+                    },
+                  } : undefined}
+                  pagination={{
+                    current: pagination.current,
+                    pageSize: pagination.pageSize,
+                    total: pagination.total,
+                    onChange: (page, pageSize) => fetchBoletas(cicloId, page, pageSize, tipoFiltro, busquedaPlanilla),
+                  }}
+                  expandable={{
+                    expandedRowRender: (boleta) => <DetalleBoleta boletaId={boleta.id} verBoleta={verBoleta} />,
+                  }}
+                  summary={() => {
+                    if (!resumen || boletas.length === 0) return null;
+
+                    // Ant Design agrega columnas técnicas para expandir y
+                    // seleccionar filas antes de las columnas declaradas.
+                    const columnasTecnicas = 1 + (puedeSeleccionarBoletas ? 1 : 0);
+                    const indiceIngresos = columnasTecnicas + 6;
+
+                    return (
+                      <Table.Summary fixed>
+                        <Table.Summary.Row>
+                          <Table.Summary.Cell index={0} colSpan={indiceIngresos}><strong>Totales</strong></Table.Summary.Cell>
+                          <Table.Summary.Cell index={indiceIngresos} align="center"><strong className="text-green-600">{soles(resumen.total_ingresos)}</strong></Table.Summary.Cell>
+                          <Table.Summary.Cell index={indiceIngresos + 1} align="center"><strong className="text-red-500">{soles(resumen.total_egresos)}</strong></Table.Summary.Cell>
+                          <Table.Summary.Cell index={indiceIngresos + 2} align="center"><strong>{soles(resumen.neto_a_pagar)}</strong></Table.Summary.Cell>
+                          <Table.Summary.Cell index={indiceIngresos + 3} colSpan={2} />
+                        </Table.Summary.Row>
+                      </Table.Summary>
+                    );
+                  }}
+                  locale={{ emptyText: 'Este ciclo todavía no tiene boletas calculadas' }}
+                />
               </div>
+            ) : (
+              <Empty description="Selecciona o crea un ciclo remunerativo para comenzar" className="mt-8" />
             ),
           },
           {
-            key: 'beneficios',
-            label: 'Beneficios',
+            key: 'aportes-previsionales',
+            label: 'Aportes previsionales',
+            children: cicloId ? (
+              <AportesPrevisionalesTab
+                cicloId={cicloId}
+                fetchAportesPrevisionales={fetchAportesPrevisionales}
+                resumen={aportesPrevisionales}
+                loading={aportesPrevisionalesLoading}
+              />
+            ) : (
+              <Empty description="Selecciona o crea un ciclo remunerativo para comenzar" className="mt-8" />
+            ),
+          },
+          ...(puedeVer ? [{
+            key: 'consumo-comida',
+            label: 'Consumo de comida',
+            children: cicloId ? (
+              <ConsumoComidaTab key={cicloId} ciclo={cicloActivo} puedeGestionar={puedeGestionarCiclos} />
+            ) : (
+              <Empty description="Selecciona o crea un ciclo remunerativo para comenzar" className="mt-8" />
+            ),
+          }] : []),
+          {
+            key: 'pagos-semanales-zazu',
+            label: 'Pagos semanales (Zazu)',
+            children: (
+              <PagosSemanalesZazuTab
+                puedeAprobar={puedeAprobar}
+                puedePagar={puedePagar}
+                puedeCalcular={puedeCalcular}
+                puedeExportarBbva={puedeExportarBbvaNetCash}
+              />
+            ),
+          },
+          // Pago por clases: opt-in por empresa (Configuraciones → Empresas → «Pago por clases habilitado»).
+          ...(user?.empresa?.pago_por_clases_habilitado ? [{
+            key: 'pago-por-clases',
+            label: 'Clases dictadas',
+            children: <GestionClasesExternas user={user} />,
+          }] : []),
+          {
+            key: 'cts-gratificaciones',
+            label: 'CTS y gratificaciones',
             children: (
               <CtsGratificacionesTab
                 fetchResumenBeneficio={fetchResumenBeneficio}
@@ -1581,46 +1412,10 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
             ),
           },
           {
-            key: 'aportes-previsionales',
-            label: 'Aportes y retenciones',
-            children: cicloId ? (
-              <AportesPrevisionalesTab
-                cicloId={cicloId}
-                fetchAportesPrevisionales={fetchAportesPrevisionales}
-                resumen={aportesPrevisionales}
-                loading={aportesPrevisionalesLoading}
-              />
-            ) : (
-              <Empty description="Selecciona o crea un ciclo remunerativo para comenzar" className="mt-8" />
-            ),
-          },          {
-            key: 'ajustes',
-            label: 'Ajustes',
-            children: (
-              <div>
-                <Segmented
-                  className="mb-4"
-                  value={vistaAjustesValida}
-                  onChange={setVistaAjustes}
-                  options={opcionesAjustes}
-                />
-                {vistaAjustesValida === 'propuestas' && <PropuestasPortalPanel />}
-                {vistaAjustesValida === 'consumo' && (cicloId ? (
-                  <ConsumoComidaTab key={cicloId} ciclo={cicloActivo} puedeGestionar={puedeGestionarCiclos} />
-                ) : (
-                  <Empty description="Selecciona o crea un ciclo remunerativo para comenzar" className="mt-8" />
-                ))}
-                {vistaAjustesValida === 'pagos-semanales' && (
-                  <PagosSemanalesZazuTab
-                    puedeAprobar={puedeAprobar}
-                    puedePagar={puedePagar}
-                    puedeCalcular={puedeCalcular}
-                    puedeExportarBbva={puedeExportarBbvaNetCash}
-                  />
-                )}
-                {vistaAjustesValida === 'clases' && <GestionClasesExternas user={user} />}
-              </div>
-            ),
+            key: 'documentacion',
+            label: 'Documentación',
+            disabled: true,
+            children: <Empty description="Próximamente" className="mt-8" />,
           },
         ]}
       />
@@ -1708,7 +1503,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
         open={imprimirMasivoOpen}
         onCancel={() => setImprimirMasivoOpen(false)}
         cicloId={cicloId}
-        boletaIds={boletasImprimirIds}
+        boletaIds={boletasSeleccionadas}
         imprimirBoletasMasivo={imprimirBoletasMasivo}
       />
 
@@ -1766,7 +1561,7 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
           recargar();
         }}
         origenId={cicloId}
-        ids={boletasCorreoIds}
+        ids={boletasCorreoSeleccionadas}
         previsualizar={previsualizarEnvioBoletas}
         enviarCorreo={enviarBoletasPorCorreo}
       />
@@ -1792,24 +1587,6 @@ export default function GestionRemuneraciones({ user, onUserRefresh }) {
         }}
       />
 
-      <PagoMasivoModal
-        open={pagoMasivoOpen}
-        onClose={() => setPagoMasivoOpen(false)}
-        onCambio={() => { fetchCiclos(); recargar(); }}
-      />
-      {cicloActivo && (
-        <ImportarConceptosModal
-          open={importarConceptosOpen}
-          ciclo={cicloActivo}
-          onClose={() => setImportarConceptosOpen(false)}
-        />
-      )}
-      <RetencionJudicialModal
-        open={Boolean(retencionColaborador)}
-        colaborador={retencionColaborador}
-        puedeEditar={puedeGestionarCiclos}
-        onClose={() => setRetencionColaborador(null)}
-      />
       <PlanillasComplementariasModal
         open={complementariasModalOpen}
         onCancel={() => setComplementariasModalOpen(false)}

@@ -1,9 +1,6 @@
 import { DatePicker, Form, Input, Modal } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect } from 'react';
-import { reglasFechasCiclo } from '../utils/validacionFechasCiclo';
-
-const REGLAS = reglasFechasCiclo();
 
 export default function NuevoCicloModal({ open, onCancel, onSubmit, loading, ciclo }) {
   const [form] = Form.useForm();
@@ -57,13 +54,13 @@ export default function NuevoCicloModal({ open, onCancel, onSubmit, loading, cic
           <Form.Item name="fecha_inicio" label="Fecha de inicio" rules={[{ required: true, message: 'Requerido' }]}>
             <DatePicker className="w-full" format="DD/MM/YYYY" />
           </Form.Item>
-          <Form.Item name="fecha_fin" label="Fecha de fin" dependencies={['fecha_inicio']} rules={[{ required: true, message: 'Requerido' }, REGLAS.fecha_fin]}>
+          <Form.Item name="fecha_fin" label="Fecha de fin" rules={[{ required: true, message: 'Requerido' }]}>
             <DatePicker className="w-full" format="DD/MM/YYYY" />
           </Form.Item>
-          <Form.Item name="fecha_corte_asistencia" label="Fecha de corte de asistencia" dependencies={['fecha_inicio', 'fecha_fin']} rules={[{ required: true, message: 'Requerido' }, REGLAS.fecha_corte_asistencia]}>
+          <Form.Item name="fecha_corte_asistencia" label="Fecha de corte de asistencia" rules={[{ required: true, message: 'Requerido' }]}>
             <DatePicker className="w-full" format="DD/MM/YYYY" />
           </Form.Item>
-          <Form.Item name="fecha_pago" label="Fecha de pago" dependencies={['fecha_fin']} rules={[{ required: true, message: 'Requerido' }, REGLAS.fecha_pago]}>
+          <Form.Item name="fecha_pago" label="Fecha de pago" rules={[{ required: true, message: 'Requerido' }]}>
             <DatePicker className="w-full" format="DD/MM/YYYY" />
           </Form.Item>
         </div>

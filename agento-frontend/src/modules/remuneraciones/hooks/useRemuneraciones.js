@@ -110,10 +110,9 @@ export function useRemuneraciones() {
     }
   }, []);
 
-  // estado = 'calculada' trae solo las calculadas ("Aprobar las N calculadas"); sin estado, aprobadas y pagadas.
-  const fetchBoletasExportablesIds = useCallback(async (cicloId, tipo = null, busqueda = null, estado = null) => {
+  const fetchBoletasExportablesIds = useCallback(async (cicloId, tipo = null, busqueda = null) => {
     const { data } = await api.get(`/ciclos-remunerativos/${cicloId}/boletas-exportables/ids`, {
-      params: { tipo: tipo || undefined, busqueda: busqueda || undefined, estado: estado || undefined },
+      params: { tipo: tipo || undefined, busqueda: busqueda || undefined },
     });
     return data.data;
   }, []);
@@ -633,21 +632,6 @@ export function useRemuneraciones() {
     return data.data;
   }, []);
 
-  // "Excel de la planilla" (menú Exportar): detalle por colaborador y concepto, desde que el ciclo está calculado.
-  const exportarPlanillaExcel = useCallback(async (cicloId) => {
-    const response = await api.get(`/ciclos-remunerativos/${cicloId}/planilla/excel`, { responseType: 'blob' });
-    const disposicion = response.headers?.['content-disposition'] ?? '';
-    const nombreArchivo = disposicion.match(/filename="?([^";]+)"?/)?.[1] ?? 'Planilla.xlsx';
-    const url = window.URL.createObjectURL(response.data);
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = nombreArchivo;
-    document.body.appendChild(enlace);
-    enlace.click();
-    enlace.remove();
-    window.URL.revokeObjectURL(url);
-  }, []);
-
   const exportarPlanillaPagadaExcel = useCallback(async (cicloId) => {
     const response = await api.get(`/ciclos-remunerativos/${cicloId}/planilla-pagada/excel`, { responseType: 'blob' });
     const disposicion = response.headers?.['content-disposition'] ?? '';
@@ -934,7 +918,6 @@ export function useRemuneraciones() {
     exportarPlame,
     fetchAfpNetValidacion,
     exportarAfpNet,
-    exportarPlanillaExcel,
     exportarPlanillaPagadaExcel,
     exportarReporteEjecutivoExcel,
     exportarComplementariasExcel,

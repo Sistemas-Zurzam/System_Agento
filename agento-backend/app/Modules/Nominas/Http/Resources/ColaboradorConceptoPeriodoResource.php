@@ -21,7 +21,6 @@ class ColaboradorConceptoPeriodoResource extends JsonResource
             'concepto_definicion_nombre' => $this->conceptoDefinicion?->nombre,
             'monto' => $this->monto,
             'motivo' => $this->motivo,
-            'periodo_origen' => $this->periodo_origen,
             'creado_por' => $this->creado_por,
             'created_at' => $this->created_at,
         ];

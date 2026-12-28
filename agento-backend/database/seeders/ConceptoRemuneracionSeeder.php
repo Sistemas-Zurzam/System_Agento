@@ -29,19 +29,11 @@ class ConceptoRemuneracionSeeder extends Seeder
             ['codigo' => 'HE_35', 'nombre' => 'Horas extra 35%', 'tipo' => 'ingreso', 'codigo_plame' => '0106', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
             ['codigo' => 'HE_100', 'nombre' => 'Horas extra 100% (feriado/descanso)', 'tipo' => 'ingreso', 'codigo_plame' => '0107', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
             [
-                'codigo' => 'HORAS_EXTRA_FERIADOS', 'nombre' => 'Horas Extra / Feriados', 'tipo' => 'ingreso',
-                'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true,
-                'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true,
-                'sunat_motivo_estado' => 'El importe manual agrupa horas extra y feriados sin desglose de tasas; requiere clasificación PLAME antes de exportar.',
-            ],
-            [
                 'codigo' => 'REMUNERACION_VACACIONAL', 'nombre' => 'Remuneración vacacional', 'tipo' => 'ingreso', 'codigo_plame' => '0118',
                 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true,
             ],
             ['codigo' => 'ASIGNACION_FAMILIAR', 'nombre' => 'Asignación familiar', 'tipo' => 'ingreso', 'codigo_plame' => '0201', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
             ['codigo' => 'COMISION', 'nombre' => 'Comisión por ventas', 'tipo' => 'ingreso', 'codigo_plame' => '0103', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
-            // Sobretasa por turno nocturno con monto manual (migración 2026_12_28_000001). Código PLAME único, sin clasificación adicional.
-            ['codigo' => 'BONIFICACION_NOCTURNA', 'nombre' => 'Bonificación por trabajo nocturno', 'tipo' => 'ingreso', 'codigo_plame' => '0303', 'es_remunerativo_laboral' => true, 'afecta_renta_5ta' => true, 'afecta_afp' => true, 'afecta_essalud' => true, 'afecta_cts' => true, 'afecta_gratificacion' => true, 'afecta_vacaciones' => true],
             // Bonificación remunerativa real — distinta de BONO_NO_REMUNERATIVO;
             // nunca se asume "no remunerativa" por defecto (Sección 48).
             // Tabla 22 tiene ~14 códigos de bonificación específicos (301 a
@@ -93,8 +85,6 @@ class ConceptoRemuneracionSeeder extends Seeder
 
             // Egresos (descuentos al trabajador)
             // Adelanto de sueldo — SIEMPRE egreso, nunca un ingreso (Sección 47).
-            // Pensión de alimentos ordenada por un juzgado (ver RetencionJudicial).
-            ['codigo' => 'RETENCION_JUDICIAL', 'nombre' => 'Retención judicial (alimentos)', 'tipo' => 'egreso', 'codigo_plame' => '0703'],
             ['codigo' => 'ADELANTO_SUELDO', 'nombre' => 'Adelanto de sueldo', 'tipo' => 'egreso', 'codigo_plame' => '0701'],
             ['codigo' => 'DESCUENTO_TARDANZA', 'nombre' => 'Descuento por tardanza', 'tipo' => 'egreso', 'codigo_plame' => '0704'],
             [
@@ -146,10 +136,9 @@ class ConceptoRemuneracionSeeder extends Seeder
                 'sunat_no_aplica' => true,
                 'sunat_motivo_estado' => 'Es una provisión contable interna, no el pago real de julio/diciembre. El pago real —Tabla 22 código 401 (completa) o 405 (proporcional/trunca)— se calcula agregando estas provisiones en BeneficioSocialService.',
             ],
-            // No remunerativa ni pensionable (Ley 30334): compensa el EsSalud
-            // sobre la gratificación. Para el trabajador SÍ es renta de 5ta
-            // cuando se paga (la proyección de 5ta la suma a la gratificación);
-            // esta línea mensual es solo la provisión del empleador.
+            // No remunerativa ni pensionable (Ley 30334) — pero sí es un
+            // concepto que compensa el EsSalud sobre la gratificación, no
+            // afecta renta de 5ta del trabajador (lo paga el empleador).
             [
                 'codigo' => 'BONIFICACION_EXTRAORDINARIA', 'nombre' => 'Bonificación extraordinaria sobre gratificación', 'tipo' => 'aportacion',
                 'sunat_no_aplica' => true,

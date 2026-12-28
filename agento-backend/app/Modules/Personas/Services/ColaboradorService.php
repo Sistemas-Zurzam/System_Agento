@@ -45,31 +45,16 @@ class ColaboradorService
      *   autorización, solo filtra.
      * @return LengthAwarePaginator<int, Colaborador>
      */
-    /**
-     * @param  array<int, int>  $empresaIds  Empresas ya autorizadas (ver ColaboradorController::resolverEmpresaIds).
-     * @param  array{area_id?: int|null, estado?: string|null}  $filtros
-     *                                                                    estado: activos | cesados | eliminados | todos (por defecto, el comportamiento histórico).
-     */
-    public function listar(array $empresaIds, ?string $busqueda, int $perPage = 10, array $filtros = []): LengthAwarePaginator
+    public function listar(array $empresaIds, ?string $busqueda, int $perPage = 10): LengthAwarePaginator
     {
-        $estado = $filtros['estado'] ?? 'todos';
-
         return Colaborador::withTrashed()
             ->whereIn('empresa_id', $empresaIds)
             ->with(['empresa', 'sede', 'area', 'horario', 'remuneracionVigente', 'documentos'])
             ->when($busqueda, fn ($query) => $query->where(function ($query) use ($busqueda) {
                 $query->where('nombres', 'like', "%{$busqueda}%")
                     ->orWhere('apellidos', 'like', "%{$busqueda}%")
-                    ->orWhere('legajo', 'like', "%{$busqueda}%")
-                    ->orWhere('numero_documento', 'like', "%{$busqueda}%")
-                    ->orWhere('cargo', 'like', "%{$busqueda}%");
+                    ->orWhere('legajo', 'like', "%{$busqueda}%");
             }))
-            // El área se filtra dentro de las empresas ya autorizadas: un
-            // area_id de otra empresa simplemente no devuelve filas.
-            ->when($filtros['area_id'] ?? null, fn ($query, $areaId) => $query->where('area_id', $areaId))
-            ->when($estado === 'activos', fn ($query) => $query->whereNull('deleted_at')->where('activo', true))
-            ->when($estado === 'cesados', fn ($query) => $query->whereNull('deleted_at')->where('activo', false))
-            ->when($estado === 'eliminados', fn ($query) => $query->whereNotNull('deleted_at'))
             // Los eliminados van SIEMPRE al final (sin importar su legajo) —
             // "deleted_at IS NOT NULL" da 0 para activos y 1 para eliminados,
             // así que ordenar ascendente por eso agrupa primero los activos.

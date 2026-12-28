@@ -18,28 +18,15 @@ class ParametroLaboralService
 
     /**
      * Valores de referencia para "Inicializar valores por defecto", basados
-     * en cifras 2026 (UIT S/5,500; la RMV se toma de RMV_HISTORICA) y reglas laborales generales
+     * en cifras 2026 (RMV S/1,130, UIT S/5,500) y reglas laborales generales
      * de Perú. No son fuente legal autoritativa: son un punto de partida
      * editable que el admin debe verificar y ajustar según la normativa
      * vigente y la realidad de cada empresa. Para "Locacion de Servicios"
      * (contrato civil, no laboral) los campos de planilla quedan en 0.
      */
-    /**
-     * Remuneración Mínima Vital por fecha de vigencia. La RMV cambia a mitad
-     * de año (DS 015-2026-TR: S/ 1,230 desde el 01/10/2026), así que al
-     * inicializar se crea un valor por cada tramo del año: el vigente al
-     * inicio del año y los posteriores con su fecha real. Agregar aquí cada
-     * nuevo decreto (el segundo tramo a S/ 1,300 se anunció para 2027).
-     */
-    public const RMV_HISTORICA = [
-        '2022-05-01' => 1025,
-        '2025-01-01' => 1130,
-        '2026-10-01' => 1230,
-    ];
-
     private const VALORES_POR_DEFECTO = [
         'General' => [
-            'rmv' => 1230, 'uit' => 5500, 'vacaciones_dias' => 30,
+            'rmv' => 1130, 'uit' => 5500, 'vacaciones_dias' => 30,
             'essalud_porcentaje' => 9, 'sis_porcentaje' => 0, 'sis_monto_fijo' => 0, 'onp_porcentaje' => 13,
             'afp_aporte_porcentaje' => 10, 'afp_prima_seguro_porcentaje' => 1.37, 'asignacion_familiar_porcentaje' => 10,
             'gratificacion_porcentaje' => 100, 'cts_porcentaje' => 100, 'bonificacion_extraordinaria_porcentaje' => 9,
@@ -48,7 +35,7 @@ class ParametroLaboralService
             'renta_4ta_tasa' => 8, 'renta_4ta_umbral' => 3500, 'deduccion_5ta_uit' => 7,
         ],
         'Micro Empresa' => [
-            'rmv' => 1230, 'uit' => 5500, 'vacaciones_dias' => 15,
+            'rmv' => 1130, 'uit' => 5500, 'vacaciones_dias' => 15,
             // essalud_porcentaje ya NO se pone en 0 acá: la tasa legal
             // siempre es 9%, sea cual sea el régimen — lo que decide si se
             // aplica EsSalud o SIS es Empresa.seguro_salud (Micro + inscrita
@@ -64,7 +51,7 @@ class ParametroLaboralService
             'renta_4ta_tasa' => 8, 'renta_4ta_umbral' => 3500, 'deduccion_5ta_uit' => 7,
         ],
         'Pequeña Empresa' => [
-            'rmv' => 1230, 'uit' => 5500, 'vacaciones_dias' => 15,
+            'rmv' => 1130, 'uit' => 5500, 'vacaciones_dias' => 15,
             'essalud_porcentaje' => 9, 'sis_porcentaje' => 0, 'sis_monto_fijo' => 0, 'onp_porcentaje' => 13,
             'afp_aporte_porcentaje' => 10, 'afp_prima_seguro_porcentaje' => 1.37, 'asignacion_familiar_porcentaje' => 10,
             'gratificacion_porcentaje' => 50, 'cts_porcentaje' => 50, 'bonificacion_extraordinaria_porcentaje' => 9,
@@ -73,7 +60,7 @@ class ParametroLaboralService
             'renta_4ta_tasa' => 8, 'renta_4ta_umbral' => 3500, 'deduccion_5ta_uit' => 7,
         ],
         'Locacion de Servicios' => [
-            'rmv' => 1230, 'uit' => 5500, 'vacaciones_dias' => 0,
+            'rmv' => 1130, 'uit' => 5500, 'vacaciones_dias' => 0,
             'essalud_porcentaje' => 0, 'sis_porcentaje' => 0, 'sis_monto_fijo' => 0, 'onp_porcentaje' => 0,
             'afp_aporte_porcentaje' => 0, 'afp_prima_seguro_porcentaje' => 0, 'asignacion_familiar_porcentaje' => 0,
             'gratificacion_porcentaje' => 0, 'cts_porcentaje' => 0, 'bonificacion_extraordinaria_porcentaje' => 0,
@@ -266,46 +253,17 @@ class ParametroLaboralService
                         continue;
                     }
 
-                    $tramos = $clave === 'rmv'
-                        ? self::tramosRmvDesde($inicioDelAnio)
-                        : [$inicioDelAnio => $valorPorDefecto];
-
-                    foreach ($tramos as $vigenciaDesde => $valor) {
-                        ParametroLaboralValor::create([
-                            'empresa_id' => $empresa->id,
-                            'definicion_id' => $definicion->id,
-                            'regimen_laboral' => $regimen,
-                            'vigencia_desde' => $vigenciaDesde,
-                            'valor' => $valor,
-                            'creado_por_id' => $usuario?->id,
-                            'motivo' => $clave === 'rmv' && $vigenciaDesde !== $inicioDelAnio
-                                ? 'Inicialización de valores por defecto (nueva RMV vigente desde '.$vigenciaDesde.')'
-                                : 'Inicialización de valores por defecto',
-                        ]);
-                    }
+                    ParametroLaboralValor::create([
+                        'empresa_id' => $empresa->id,
+                        'definicion_id' => $definicion->id,
+                        'regimen_laboral' => $regimen,
+                        'vigencia_desde' => $inicioDelAnio,
+                        'valor' => $valorPorDefecto,
+                        'creado_por_id' => $usuario?->id,
+                        'motivo' => 'Inicialización de valores por defecto',
+                    ]);
                 }
             }
         });
-    }
-
-    /**
-     * Tramos de RMV a crear desde $inicio: el valor vigente en esa fecha y
-     * cada cambio posterior conocido.
-     *
-     * @return array<string, float>
-     */
-    public static function tramosRmvDesde(string $inicio): array
-    {
-        $vigenteAlInicio = null;
-        $posteriores = [];
-        foreach (self::RMV_HISTORICA as $desde => $valor) {
-            if ($desde <= $inicio) {
-                $vigenteAlInicio = $valor;
-            } else {
-                $posteriores[$desde] = $valor;
-            }
-        }
-
-        return array_merge($vigenteAlInicio !== null ? [$inicio => $vigenteAlInicio] : [], $posteriores);
     }
 }

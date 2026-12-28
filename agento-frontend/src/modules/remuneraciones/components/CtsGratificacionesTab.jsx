@@ -3,12 +3,34 @@ import { Alert, App, Button, DatePicker, Empty, Form, Input, Modal, Select, Tabl
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { colorForName, initialsForName } from '../../../utils/avatarColor';
-import api from '../../../services/api';
 import CtsExcelHistoricoModal from './CtsExcelHistoricoModal';
 import EnviarBoletasCorreoModal from './EnviarBoletasCorreoModal';
 import TxtCtsBbvaModal from './TxtCtsBbvaModal';
 import TxtGratificacionModal from './TxtGratificacionModal';
 import VariablesFueraPlanillaModal from './VariablesFueraPlanillaModal';
+
+const NOMBRE_VARIABLE = {
+  HORAS_EXTRA: 'prom. horas extra',
+  COMISION: 'prom. comisiones',
+};
+
+/** Gratificación calculada por fechas: (sueldo + promedios de horas extra y comisiones) × meses / 6. */
+function BaseGratificacion({ fila, soles }) {
+  if (!fila.conceptos) return soles(fila.sueldo_basico);
+  const partes = [`sueldo ${soles(fila.conceptos.SUELDO_BASICO ?? fila.sueldo_basico)}`];
+  if (Number(fila.conceptos.ASIGNACION_FAMILIAR) > 0) partes.push(`asig. familiar ${soles(fila.conceptos.ASIGNACION_FAMILIAR)}`);
+  Object.entries(fila.conceptos)
+    .filter(([codigo, v]) => !['SUELDO_BASICO', 'ASIGNACION_FAMILIAR'].includes(codigo) && Number(v) > 0)
+    .forEach(([codigo, v]) => partes.push(`${NOMBRE_VARIABLE[codigo] ?? codigo.toLowerCase().replaceAll('_', ' ')} ${Number(v).toLocaleString('es-PE', { maximumFractionDigits: 2 })}`));
+  return (
+    <Tooltip title={fila.formula ? `Fórmula: ${fila.formula}` : undefined}>
+      <div>
+        <div className="text-gray-800">{soles(fila.base_computable)}</div>
+        <div className="text-xs text-gray-400">{partes.length > 1 ? `(${partes.join(' + ')})` : partes[0]} × {fila.meses}/6</div>
+      </div>
+    </Tooltip>
+  );
+}
 
 const TEXTOS_CORREO_CTS = {
   titulo: 'Enviar boletas de CTS por correo',
@@ -31,35 +53,6 @@ const PERIODOS = [
   { key: 'cts_mayo', titulo: 'CTS Mayo', subtitulo: 'Noviembre (año anterior) - Abril', icon: <BankOutlined /> },
   { key: 'cts_noviembre', titulo: 'CTS Noviembre', subtitulo: 'Mayo - Octubre', icon: <BankOutlined /> },
 ];
-
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-
-function rangoTexto(periodo) {
-  if (!periodo) return '';
-  const [ai, mi] = periodo.inicio.split('-').map(Number);
-  const [af, mf] = periodo.fin.split('-').map(Number);
-  const desde = MESES[mi - 1];
-  const hasta = MESES[mf - 1];
-  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-  return ai === af ? `${cap(desde)} a ${hasta} ${af}` : `${cap(desde)} ${ai} a ${hasta} ${af}`;
-}
-
-function ddmm(iso) {
-  if (!iso) return '';
-  const [, m, d] = String(iso).slice(0, 10).split('-');
-  return `${d}/${m}`;
-}
-
-/** Un solo estado por beneficio, con su vencimiento (Figma sección 20, Beneficios). */
-function estadoBeneficio(b) {
-  if (b.estado === 'pagado') return { texto: `${'Pagada'}${b.fecha_estado ? ` ${ddmm(b.fecha_estado)}` : ''}`, color: 'green' };
-  if (b.estado === 'depositado') return { texto: `Depositada${b.fecha_estado ? ` ${ddmm(b.fecha_estado)}` : ''}`, color: 'green' };
-  if (b.estado === 'depositado_parcial') return { texto: `Depósito parcial · vence ${ddmm(b.vence)}`, color: b.vencido ? 'red' : 'blue' };
-  if (b.vencido) return { texto: `Venció el ${ddmm(b.vence)}`, color: 'red' };
-  if (b.estado === 'calculado') return { texto: `${'Calculada'} · vence ${ddmm(b.vence)}`, color: 'gold' };
-  const dias = b.dias_para_vencer;
-  return { texto: `Vence ${ddmm(b.vence)}${dias <= 31 ? ` · en ${dias} día${dias === 1 ? '' : 's'}` : ''}`, color: dias <= 31 ? 'red' : 'default' };
-}
 
 const ESTADO_COLOR = { sin_calcular: 'default', calculado: 'gold', pagado: 'green', pendiente_deposito: 'orange', depositado_parcial: 'blue', conciliado: 'green', observado: 'red' };
 const ESTADO_LABEL = { sin_calcular: 'Sin calcular', calculado: 'Calculado', pagado: 'Pagado', pendiente_deposito: 'Pendiente', depositado_parcial: 'Parcial', conciliado: 'Conciliado', observado: 'Observado' };
@@ -84,64 +77,6 @@ function textoAlertaCts(texto) {
     .replace(/Ãº/g, 'u')
     .replace(/Ã±/g, 'n');
 }
-
-/** Base de cálculo por colaborador: de qué sale el monto (Figma: "Remuneración computable"). */
-function BaseCalculo({ fila, esGratificacion }) {
-  // Gratificación calculada por fechas: (sueldo + promedios de HE y comisiones) × meses / 6.
-  if (esGratificacion && fila.conceptos) {
-    const partes = [`sueldo ${soles(fila.conceptos.SUELDO_BASICO ?? fila.sueldo_basico)}`];
-    if (Number(fila.conceptos.ASIGNACION_FAMILIAR) > 0) partes.push(`asig. familiar ${soles(fila.conceptos.ASIGNACION_FAMILIAR)}`);
-    Object.entries(fila.conceptos)
-      .filter(([codigo, v]) => !['SUELDO_BASICO', 'ASIGNACION_FAMILIAR'].includes(codigo) && Number(v) > 0)
-      .forEach(([codigo, v]) => partes.push(`${NOMBRE_CONCEPTO[codigo] ?? codigo.toLowerCase().replaceAll('_', ' ')} ${Number(v).toLocaleString('es-PE', { maximumFractionDigits: 2 })}`));
-    const textoPartes = partes.length > 1 ? `(${partes.join(' + ')})` : partes[0];
-    return (
-      <Tooltip title={fila.formula ? `Fórmula: ${fila.formula}` : undefined}>
-        <div>
-          <div className="text-gray-800">{soles(fila.base_computable)}</div>
-          <div className="text-xs text-gray-400">{textoPartes} × {fila.meses}/6</div>
-        </div>
-      </Tooltip>
-    );
-  }
-  if (!esGratificacion && fila.conceptos) {
-    const partes = Object.entries(fila.conceptos)
-      .filter(([, v]) => Number(v) > 0)
-      .map(([codigo, v]) => `${NOMBRE_CONCEPTO[codigo] ?? codigo.toLowerCase().replaceAll('_', ' ')} ${Number(v).toLocaleString('es-PE', { maximumFractionDigits: 2 })}`);
-    if (Number(fila.gratificacion_sexto) > 0) partes.push(`1/6 grat. ${Number(fila.gratificacion_sexto).toLocaleString('es-PE', { maximumFractionDigits: 2 })}`);
-    const total = Object.values(fila.conceptos).reduce((t, v) => t + Number(v || 0), 0) + Number(fila.gratificacion_sexto || 0);
-    return (
-      <Tooltip title={fila.formula ? `Fórmula: ${fila.formula}` : undefined}>
-        <div>
-          <div className="text-gray-800">{soles(total)}</div>
-          <div className="text-xs text-gray-400">{partes.join(' + ') || 'Sin conceptos computables'}</div>
-        </div>
-      </Tooltip>
-    );
-  }
-  const meses = Number(fila.meses || 0);
-  return (
-    <div>
-      <div className="text-gray-800">{soles(fila.sueldo_basico)}</div>
-      <div className="text-xs text-gray-400">
-        Sueldo{meses > 0 ? ` · provisionada en ${meses} boleta${meses === 1 ? '' : 's'}` : ''}
-      </div>
-    </div>
-  );
-}
-
-const NOMBRE_CONCEPTO = {
-  SUELDO_BASICO: 'sueldo',
-  ASIGNACION_FAMILIAR: 'asig. familiar',
-  HORAS_EXTRA_25: 'prom. HE',
-  HORAS_EXTRA_35: 'prom. HE 35%',
-  HE_25: 'prom. HE 25%',
-  HE_35: 'prom. HE 35%',
-  HE_100: 'prom. HE 100%',
-  HORAS_EXTRA: 'prom. horas extra',
-  COMISION: 'prom. comisiones',
-  BONIFICACION_NOCTURNA: 'prom. bonif. nocturna',
-};
 
 function TarjetaStat({ icono, valor, etiqueta, color }) {
   return (
@@ -171,11 +106,6 @@ export default function CtsGratificacionesTab({
   const { message, modal } = App.useApp();
   const [periodo, setPeriodo] = useState('gratificacion_julio');
   const [anio, setAnio] = useState(new Date().getFullYear());
-  // Estado de los 4 beneficios del año (GET /beneficios-sociales/estados). La
-  // primera respuesta decide con qué beneficio abre: el más próximo a vencer.
-  const [estados, setEstados] = useState(null);
-  const [listo, setListo] = useState(false);
-  const [recargaEstados, setRecargaEstados] = useState(0);
   const [calculando, setCalculando] = useState(false);
   const [detalleObservado, setDetalleObservado] = useState(null);
   // CTS calculada: filas elegidas (detalle_id) para depositar, descargar boletas o enviarlas por correo.
@@ -191,27 +121,9 @@ export default function CtsGratificacionesTab({
   const [formDeposito] = Form.useForm();
 
   useEffect(() => {
-    let vigente = true;
-    api.get('/beneficios-sociales/estados', { params: listo ? { anio } : {} })
-      .then(({ data }) => {
-        if (!vigente) return;
-        setEstados(data);
-        if (!listo) {
-          setPeriodo(data.proximo);
-          setAnio(data.anio);
-          setListo(true);
-        }
-      })
-      .catch(() => { if (vigente && !listo) setListo(true); });
-    return () => { vigente = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anio, recargaEstados]);
-
-  useEffect(() => {
-    if (!listo) return;
     fetchResumenBeneficio(periodo, anio);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [periodo, anio, listo]);
+  }, [periodo, anio]);
 
   const periodoActivo = PERIODOS.find((p) => p.key === periodo);
   const esGratificacion = periodo.startsWith('gratificacion');
@@ -219,12 +131,7 @@ export default function CtsGratificacionesTab({
 
   const cambiarPeriodo = (valor) => { setSeleccion([]); setPeriodo(valor); };
   const cambiarAnio = (valor) => { setSeleccion([]); setAnio(valor); };
-  const recargar = () => { fetchResumenBeneficio(periodo, anio); setRecargaEstados((n) => n + 1); };
-  const estadoActual = estados?.beneficios?.find((b) => b.tipo === periodo && b.anio === anio);
-  const regimen = estados?.regimen;
-  const tarjetas = estados?.beneficios?.length
-    ? estados.beneficios.map((b) => ({ ...b, icon: PERIODOS.find((p) => p.key === b.tipo)?.icon }))
-    : PERIODOS.map((p) => ({ tipo: p.key, nombre: p.titulo, icon: p.icon, subtitulo: p.subtitulo }));
+  const recargar = () => fetchResumenBeneficio(periodo, anio);
 
   const registrarDeposito = async () => {
     const valores = await formDeposito.validateFields();
@@ -273,7 +180,6 @@ export default function CtsGratificacionesTab({
         setCalculando(true);
         try {
           await calcularBeneficio(periodo, anio);
-          setRecargaEstados((n) => n + 1);
           message.success('Cálculo generado correctamente');
         } catch (err) {
           message.error(err.response?.data?.errors ? Object.values(err.response.data.errors)[0][0] : 'No se pudo calcular');
@@ -303,7 +209,6 @@ export default function CtsGratificacionesTab({
         }
         try {
           await pagarBeneficio(resumen.id, referencia.trim());
-          setRecargaEstados((n) => n + 1);
           message.success('Marcado como pagado');
         } catch (err) {
           message.error('No se pudo marcar como pagado');
@@ -332,7 +237,9 @@ export default function CtsGratificacionesTab({
       ),
     },
     { title: 'Empresa', dataIndex: 'empresa' },
-    { title: 'Base de cálculo', key: 'base', render: (_, fila) => <BaseCalculo fila={fila} esGratificacion={esGratificacion} /> },
+    esGratificacion
+      ? { title: 'Base de cálculo', key: 'base', render: (_, fila) => <BaseGratificacion fila={fila} soles={soles} /> }
+      : { title: 'Sueldo base', dataIndex: 'sueldo_basico', render: soles },
     { title: 'Meses', dataIndex: 'meses', align: 'center' },
     { title: esGratificacion ? 'Grat. bruta' : 'CTS bruta', dataIndex: 'bruta', render: soles },
     ...(!esGratificacion ? [{ title: 'Estimado (revisión)', dataIndex: 'importe_estimado_sujeto_revision', render: (v) => v == null ? '-' : <span className="text-orange-600">{soles(v)}</span> }] : []),
@@ -344,9 +251,7 @@ export default function CtsGratificacionesTab({
       dataIndex: 'estado',
       render: (estado, fila) => (
         <div className="flex items-center gap-2">
-          {resumen && !resumen.calculado && estado !== 'observado'
-            ? <Tag>Proyectado</Tag>
-            : <Tag color={ESTADO_COLOR[estado] ?? 'default'}>{ESTADO_LABEL[estado] ?? estado}</Tag>}
+          <Tag color={ESTADO_COLOR[estado] ?? 'default'}>{ESTADO_LABEL[estado] ?? estado}</Tag>
           {estado === 'observado' && (
             <Button size="small" icon={<ExclamationCircleOutlined />} onClick={() => verObservaciones(fila)}>
               Ver motivo
@@ -374,29 +279,25 @@ export default function CtsGratificacionesTab({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {tarjetas.map((p) => {
-          const activo = periodo === p.tipo && (!p.anio || p.anio === anio);
-          const est = p.estado ? estadoBeneficio(p) : null;
-          return (
-            <button
-              key={p.tipo}
-              type="button"
-              onClick={() => cambiarPeriodo(p.tipo)}
-              className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
-                activo ? 'border-agento-blue bg-agento-blue-light/40' : 'border-gray-100 bg-white hover:border-gray-200'
-              }`}
-            >
-              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${activo ? 'bg-agento-blue text-white' : 'bg-gray-100 text-gray-500'}`}>
-                {p.icon}
-              </span>
-              <div className="min-w-0">
-                <p className="truncate font-semibold text-gray-900">{p.nombre}</p>
-                <p className="truncate text-xs text-gray-400">{p.periodo ? rangoTexto(p.periodo) : p.subtitulo}</p>
-                {est && <Tag color={est.color} className="mt-1">{est.texto}</Tag>}
-              </div>
-            </button>
-          );
-        })}
+        {PERIODOS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            onClick={() => cambiarPeriodo(p.key)}
+            className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
+              periodo === p.key ? 'border-agento-blue bg-agento-blue-light/40' : 'border-gray-100 bg-white hover:border-gray-200'
+            }`}
+          >
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${periodo === p.key ? 'bg-agento-blue text-white' : 'bg-gray-100 text-gray-500'}`}>
+              {p.icon}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-gray-900">{p.titulo}</p>
+              <p className="truncate text-xs text-gray-400">{p.subtitulo}</p>
+              {resumen && periodo === p.key && <p className="text-xs text-gray-400">Vence: {resumen.vence}</p>}
+            </div>
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -409,7 +310,11 @@ export default function CtsGratificacionesTab({
             onChange={cambiarAnio}
             options={[anio - 1, anio, anio + 1].map((a) => ({ value: a, label: a }))}
           />
-          {resumen?.calculado && <span className="text-xs text-gray-400">Versión {resumen.version}</span>}
+          {resumen && (
+            <Tag color={ESTADO_COLOR[resumen.calculado ? resumen.estado : 'sin_calcular']}>
+              {resumen.calculado ? `${ESTADO_LABEL[resumen.estado]} · versión ${resumen.version}` : 'Vista previa - todavía no calculado'}
+            </Tag>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {esAdministrador && !esGratificacion && (
@@ -437,15 +342,6 @@ export default function CtsGratificacionesTab({
         </div>
       </div>
 
-      {resumen && !resumen.calculado && estadoActual && (
-        <Alert
-          type={estadoActual.vencido || estadoActual.dias_para_vencer <= 31 ? 'error' : 'warning'}
-          showIcon
-          message={`${estadoActual.nombre} ${anio} sin calcular`}
-          description={`${estadoActual.vencido ? 'Venció' : 'Vence'} el ${ddmm(estadoActual.vence)}/${String(estadoActual.vence).slice(0, 4)}. ${regimen ? `${regimen.nombre}: ${esGratificacion ? regimen.gratificacion : regimen.cts}` : ''} Lo que ves abajo es una proyección con las boletas del período.`}
-        />
-      )}
-
       {resumen && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <TarjetaStat icono={<TeamOutlined />} valor={resumen.total_colaboradores} etiqueta="Colaboradores" color="bg-agento-blue-light text-agento-blue" />
@@ -455,12 +351,7 @@ export default function CtsGratificacionesTab({
         </div>
       )}
 
-      <div>
-        <p className="text-sm font-semibold text-gray-700">{estadoActual?.nombre ?? periodoActivo?.titulo} {anio}</p>
-        {regimen && (
-          <p className="text-xs text-gray-400">{regimen.nombre}: {esGratificacion ? regimen.gratificacion : regimen.cts}</p>
-        )}
-      </div>
+      <p className="text-sm font-semibold text-gray-700">{periodoActivo?.titulo} {anio}</p>
 
       {esCtsCalculada && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5">
@@ -542,7 +433,7 @@ export default function CtsGratificacionesTab({
         onCambio={() => { if (!resumen?.calculado) fetchResumenBeneficio(periodo, anio); }}
         tipo={periodo}
         anio={anio}
-        titulo={estadoActual?.nombre ?? periodoActivo?.titulo}
+        titulo={periodoActivo?.titulo}
         colaboradores={resumen?.colaboradores ?? []}
         calculada={Boolean(resumen?.calculado)}
       />

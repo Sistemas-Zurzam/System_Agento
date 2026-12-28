@@ -1,6 +1,5 @@
-import { App, Layout } from 'antd';
+import { Layout } from 'antd';
 import { useEffect, useState } from 'react';
-import BarraNavegacionMovil from '../components/layout/BarraNavegacionMovil';
 import Header from '../components/layout/Header';
 import Sidebar from '../components/layout/Sidebar';
 import GestionEmpresas from '../pages/configuraciones/GestionEmpresas';
@@ -12,21 +11,14 @@ import GestionTickets from '../pages/soporte/GestionTickets';
 import GestionSeleccion from '../modules/reclutamiento/pages/GestionSeleccion';
 import GestionCrm from '../modules/crm/pages/GestionCrm';
 import { VISTAS_CRM } from '../modules/crm/constants/crm';
-import { useEmpresas } from '../modules/configuracion/hooks/useEmpresas';
-import Inicio from '../modules/inicio/pages/Inicio';
-import { useResumenInicio } from '../modules/inicio/hooks/useResumenInicio';
 
 const { Content } = Layout;
 
 const SECCIONES = {
-  inicio: { title: null, subtitle: null },
   'configuraciones-empresas': { title: 'Configuraciones', subtitle: 'Gestión de empresas' },
-  // Personas ya tiene su propio título en la página (Figma 26:1369).
-  'nominas-personas': { title: null, subtitle: null },
-  // Remuneraciones muestra su propio título («Cierre de planilla · Mes»).
-  'nominas-remuneraciones': { title: null, subtitle: null },
-  // Asistencias ya tiene su propio título y ruta en la página (Figma 24:1097).
-  'nominas-asistencias': { title: null, subtitle: null },
+  'nominas-personas': { title: 'Nóminas', subtitle: 'Gestión de personas' },
+  'nominas-remuneraciones': { title: 'Nóminas', subtitle: 'Gestión de remuneraciones' },
+  'nominas-asistencias': { title: 'Nóminas', subtitle: 'Gestión de asistencias' },
   'nominas-liquidaciones': { title: 'Nóminas', subtitle: 'Liquidaciones' },  'soporte-tickets': { title: 'Soporte', subtitle: 'Gestión de tickets' },
   seleccion: { title: 'Selección y reclutamiento', subtitle: 'Solicitudes, procesos y candidatos' },
   crm: { title: 'CRM', subtitle: 'Conversaciones de WhatsApp' },
@@ -48,10 +40,6 @@ const CONFIG_PATHS = {
 
 function routeFromPath(pathname) {
   const normalizedPath = pathname.toLowerCase().replace(/\/$/, '') || '/';
-
-  if (normalizedPath === '/' || normalizedPath === '/inicio') {
-    return { section: 'inicio' };
-  }
 
   if (normalizedPath === '/nominas/personas') {
     return { section: 'nominas-personas', tab: null, colaboradorId: null };
@@ -128,9 +116,6 @@ export default function AppLayout({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [route, setRoute] = useState(() => routeFromPath(window.location.pathname));
-  const { message } = App.useApp();
-  const { activarEmpresa } = useEmpresas();
-  const resumenInicio = useResumenInicio(user, { incluirSemana: route.section === 'inicio' });
 
   useEffect(() => {
     const handlePopState = () => setRoute(routeFromPath(window.location.pathname));
@@ -156,29 +141,12 @@ export default function AppLayout({
       return;
     }
     const paths = {
-      inicio: '/',
       'nominas-personas': '/nominas/personas',
       'nominas-remuneraciones': '/nominas/remuneraciones',
       'nominas-asistencias': '/nominas/asistencias',
       'nominas-liquidaciones': '/nominas/liquidaciones',      'soporte-tickets': '/soporte/tickets',
     };
     navigate(paths[key] ?? '/mi-perfil');
-  };
-
-  // Acciones del Inicio: si el pendiente es de otra empresa, primero se activa
-  // esa empresa (mismo cambio que el selector del encabezado) y luego se abre
-  // la pantalla, para no aterrizar viendo los datos de la empresa equivocada.
-  const irDesdeInicio = async (ruta, empresaId) => {
-    if (empresaId && empresaId !== user?.empresa?.id) {
-      try {
-        await activarEmpresa(empresaId);
-        await onUserRefresh?.();
-      } catch {
-        message.error('No se pudo cambiar a la empresa del pendiente');
-        return;
-      }
-    }
-    navigate(ruta);
   };
 
   const handleTabSelect = (tab) => navigate(CONFIG_PATHS[tab] ?? '/mi-perfil');
@@ -195,21 +163,17 @@ export default function AppLayout({
           : route.section === 'crm' ? `crm-${route.crmVista}` : route.section}
         onSelect={handleSectionSelect}
         user={user}
-        contadores={resumenInicio.contadores}
+        onUserRefresh={onUserRefresh}
       />
       <Layout>
         <Header
           title={seccion.title}
           subtitle={seccion.subtitle}
           user={user}
-          onUserRefresh={onUserRefresh}
           onLogout={onLogout}
           onVerTickets={() => navigate('/soporte/tickets')}
         />
-        <Content className={`px-4 py-5 pb-24 sm:px-6 sm:py-6 lg:pb-6 ${route.section === 'inicio' ? 'bg-gray-100 lg:px-7' : 'bg-gray-50'}`}>
-          {route.section === 'inicio' && (
-            <Inicio user={user} resumen={resumenInicio} onIr={irDesdeInicio} />
-          )}
+        <Content className="bg-gray-50 px-4 py-5 sm:px-6 sm:py-6">
           {route.section === 'configuraciones-empresas' && (
             <GestionEmpresas
               user={user}
@@ -252,12 +216,6 @@ export default function AppLayout({
           )}
           {route.section === 'crm' && <GestionCrm user={user} vista={route.crmVista} />}
         </Content>
-        <BarraNavegacionMovil
-          user={user}
-          seccion={route.section}
-          onSelect={handleSectionSelect}
-          onMas={() => setCollapsed(false)}
-        />
       </Layout>
     </Layout>
   );

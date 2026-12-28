@@ -45,7 +45,7 @@ class BeneficioSocialService
     private const LOCADOR = 'Locacion de Servicios';
 
     /** Remuneraciones variables que se promedian (regla de 3 meses o más). */
-    private const VARIABLES_PROMEDIABLES = ['COMISION', 'HE_25', 'HE_35', 'HE_100', 'BONIFICACION_NOCTURNA'];
+    private const VARIABLES_PROMEDIABLES = ['COMISION', 'HE_25', 'HE_35', 'HE_100'];
 
     public static function rango(string $tipo, int $anio): array
     {
@@ -151,7 +151,7 @@ class BeneficioSocialService
             $base=[]; $rem=ColaboradorRemuneracion::where('colaborador_id',$id)->whereDate('vigencia_desde','<=',$fecha)->orderByDesc('vigencia_desde')->first();
             if($rem){$base['SUELDO_BASICO']=(float)$rem->salario;if((float)$rem->asignacion_familiar>0)$base['ASIGNACION_FAMILIAR']=(float)$rem->asignacion_familiar;}else{$alertas[]='Sin historial salarial en fecha de referencia; no se determina la base';}
             $refBoleta=$v->first(fn($b)=>$b->ciclo->fecha_inicio->lte($fecha)&&$b->ciclo->fecha_fin->gte($fecha));
-            if($refBoleta){foreach($refBoleta->conceptos as $l){$codigo=$l->concepto?->codigo;if(!$codigo||in_array($codigo,['SUELDO_BASICO','ASIGNACION_FAMILIAR','GRATIFICACION_LEGAL','BONIFICACION_EXTRAORDINARIA','CTS_PROVISION']))continue;if($l->concepto?->afecta_cts && !in_array($codigo,[...self::VARIABLES_PROMEDIABLES,'BONIFICACION']))$alertas[]="Naturaleza CTS de {$codigo} no configurada; importe pendiente de clasificacion";}}
+            if($refBoleta){foreach($refBoleta->conceptos as $l){$codigo=$l->concepto?->codigo;if(!$codigo||in_array($codigo,['SUELDO_BASICO','ASIGNACION_FAMILIAR','GRATIFICACION_LEGAL','BONIFICACION_EXTRAORDINARIA','CTS_PROVISION']))continue;if($l->concepto?->afecta_cts && !in_array($codigo,['COMISION','HE_25','HE_35','HE_100','BONIFICACION']))$alertas[]="Naturaleza CTS de {$codigo} no configurada; importe pendiente de clasificacion";}}
             else{$alertas[]='No existe boleta del mes de referencia para validar conceptos adicionales y asistencia; base sujeta a revision';}
             $variables=$this->variables($v,$this->variablesComplementarias($v)); foreach($variables as $codigo=>$dato){if($dato['pendiente'])$alertas[]="{$codigo}: {$dato['alerta']}";$base[$codigo]=$dato['incluido'];}
             $gratsBeneficios=BeneficioSocial::where('empresa_id',$empresa->id)->where('tipo',$tipo==='cts_noviembre'?'gratificacion_julio':'gratificacion_diciembre')->where('anio',$tipo==='cts_noviembre'?$anio:$anio-1)->where('estado','pagado')->whereHas('detalles',fn($q)=>$q->where('colaborador_id',$id))->with('detalles')->get()->flatMap->detalles->where('colaborador_id',$id);

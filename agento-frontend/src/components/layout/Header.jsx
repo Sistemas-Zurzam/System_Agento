@@ -1,32 +1,21 @@
-import { CustomerServiceOutlined, DownOutlined, LogoutOutlined } from '@ant-design/icons';
-import { Dropdown, Layout, Tooltip } from 'antd';
+import {
+  BellOutlined,
+  CustomerServiceOutlined,
+  LogoutOutlined,
+  ReloadOutlined,
+  SafetyOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
+import { Avatar, Dropdown, Input, Layout, Tag } from 'antd';
 import { useState } from 'react';
-import EmpresaActivaFiltro from '../../modules/configuracion/components/EmpresaActivaFiltro';
 import SoporteDrawer from './SoporteDrawer';
 
 const { Header: AntHeader } = Layout;
 
-/**
- * Barra superior según Figma «Top bar» (Rediseño 2026): contexto único de
- * empresa, ayuda y usuario. Sin botones deshabilitados ni «próximamente».
- * El título de la sección se mantiene en las pantallas que no tienen uno
- * propio (en el Inicio no se muestra: el saludo hace de título).
- */
-
-function iniciales(nombre = '') {
-  const partes = nombre.trim().split(/\s+/).filter(Boolean);
-  return ((partes[0]?.[0] ?? '') + (partes[1]?.[0] ?? '')).toUpperCase() || '?';
-}
-
-function nombreRol(clave) {
-  if (!clave) return '';
-  const texto = clave.replaceAll('_', ' ');
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
-}
-
-export default function Header({ title, subtitle, user, onLogout, onVerTickets, onUserRefresh }) {
+export default function Header({ title, subtitle, user, onLogout, onVerTickets }) {
+  const initial = user?.name?.charAt(0).toUpperCase();
+  const isAdmin = user?.role === 'administrador';
   const [soporteAbierto, setSoporteAbierto] = useState(false);
-  const primerNombre = (user?.name ?? '').trim().split(/\s+/)[0] ?? '';
 
   const userMenuItems = [
     {
@@ -39,44 +28,84 @@ export default function Header({ title, subtitle, user, onLogout, onVerTickets, 
 
   return (
     <AntHeader
-      className="flex items-center gap-3 border-b border-gray-300 px-4 font-manrope sm:px-7"
-      style={{ background: '#fff', height: 62, lineHeight: 'normal' }}
+      className="flex items-center justify-between gap-4 border-b border-gray-100 px-6"
+      style={{ background: '#fff', height: 'auto', lineHeight: 'normal', paddingBlock: 14 }}
     >
-      {title && (
-        <div className="hidden min-w-0 pr-2 md:block">
-          <h1 className="truncate text-sm leading-5 font-semibold text-gray-900">{title}</h1>
-          {subtitle && <p className="truncate text-xs leading-4 text-gray-700">{subtitle}</p>}
-        </div>
-      )}
-
       <div className="min-w-0">
-        <EmpresaActivaFiltro user={user} onUserRefresh={onUserRefresh} compacto />
+        <h1 className="truncate text-base font-semibold text-gray-900">{title}</h1>
+        {subtitle && <p className="truncate text-xs text-gray-500">{subtitle}</p>}
       </div>
 
-      <span className="flex-1" />
+      <div className="flex items-center gap-2.5">
+        <Input.Search
+          placeholder="Buscar..."
+          disabled
+          className="hidden w-56 lg:inline-flex"
+        />
 
-      <Tooltip title="Soporte">
+        <div className="hidden items-center gap-0.5 rounded-lg bg-gray-50 p-1 sm:flex">
+          <button
+            type="button"
+            onClick={() => setSoporteAbierto(true)}
+            title="Soporte"
+            aria-label="Soporte"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-agento-blue transition-colors hover:bg-white hover:text-agento-blue-dark"
+          >
+            <CustomerServiceOutlined />
+          </button>
+          <button
+            type="button"
+            disabled
+            title="Próximamente"
+            className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-md text-gray-400"
+          >
+            <SettingOutlined />
+          </button>
+          <button
+            type="button"
+            disabled
+            title="Próximamente"
+            className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-md text-gray-400"
+          >
+            <SafetyOutlined />
+          </button>
+          <button
+            type="button"
+            disabled
+            title="Próximamente"
+            className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-md text-gray-400"
+          >
+            <ReloadOutlined />
+          </button>
+        </div>
+
         <button
           type="button"
-          onClick={() => setSoporteAbierto(true)}
-          aria-label="Soporte"
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-gray-300 text-agento-blue transition-colors hover:bg-gray-50"
+          disabled
+          className="flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-lg text-gray-400"
         >
-          <CustomerServiceOutlined />
+          <BellOutlined />
         </button>
-      </Tooltip>
 
-      <Dropdown menu={{ items: userMenuItems }} trigger={['click']}>
-        <button type="button" className="flex cursor-pointer items-center gap-2 rounded-md py-1 pr-1">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-agento-blue text-xs leading-4 font-medium text-white">
-            {iniciales(user?.name)}
-          </span>
-          <span className="hidden text-[13px] leading-[18px] whitespace-nowrap text-gray-700 sm:inline">
-            {primerNombre}{user?.role ? ` · ${nombreRol(user.role)}` : ''}
-          </span>
-          <DownOutlined className="hidden text-[10px] text-gray-700 sm:inline" />
-        </button>
-      </Dropdown>
+        <span className="hidden h-6 w-px bg-gray-100 sm:block" />
+
+        <Dropdown menu={{ items: userMenuItems }} trigger={['click']}>
+          <div className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-gray-50">
+            <Avatar style={{ backgroundColor: '#014693' }}>{initial}</Avatar>
+            <div className="hidden text-left sm:block">
+              <p className="text-sm leading-tight font-medium whitespace-nowrap text-gray-900">
+                {user?.name}
+              </p>
+              <Tag
+                color={isAdmin ? 'blue' : 'default'}
+                className="mt-0.5 leading-tight"
+              >
+                {isAdmin ? 'Admin' : 'Colaborador'}
+              </Tag>
+            </div>
+          </div>
+        </Dropdown>
+      </div>
 
       <SoporteDrawer
         open={soporteAbierto}

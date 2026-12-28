@@ -4,7 +4,6 @@ namespace App\Modules\Nominas\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Configuracion\Models\EmpresaCuentaBancaria;
-use App\Modules\Nominas\Application\Beneficios\EstadoBeneficiosDelAnio;
 use App\Modules\Nominas\Application\Beneficios\ExportarTxtGratificacion;
 use App\Modules\Nominas\Application\Beneficios\VariablesFueraPlanilla;
 use App\Modules\Nominas\Models\BeneficioSocial;
@@ -34,25 +33,6 @@ class BeneficioSocialController extends Controller
         if (!$empresa || !$request->user('api')->tieneAccesoA($empresa)) abort(404);
 
         return response()->json($this->beneficios->resumen($empresa, $datos['tipo'], $datos['anio']));
-    }
-
-    /** Estado de los 4 beneficios del año, el más próximo a vencer y el régimen de la empresa. */
-    public function estados(Request $request, EstadoBeneficiosDelAnio $estados): JsonResponse
-    {
-        $datos = $request->validate(['anio' => ['nullable', 'integer', 'min:2020', 'max:2100']]);
-        $empresa = $request->user('api')->empresa;
-        if (!$empresa || !$request->user('api')->tieneAccesoA($empresa)) abort(404);
-
-        $anio = (int) ($datos['anio'] ?? now()->year);
-        $respuesta = $estados->paraEmpresa($empresa, $anio);
-
-        // Sin año pedido y todo el año al día después del 15/12: abre el primero del año siguiente.
-        if (! isset($datos['anio']) && collect($respuesta['beneficios'])->every(fn ($b) => in_array($b['estado'], ['pagado', 'depositado'], true) || $b['dias_para_vencer'] < 0)
-            && ! collect($respuesta['beneficios'])->contains('vencido', true)) {
-            $respuesta = $estados->paraEmpresa($empresa, $anio + 1);
-        }
-
-        return response()->json($respuesta);
     }
 
     public function calcular(Request $request): JsonResponse

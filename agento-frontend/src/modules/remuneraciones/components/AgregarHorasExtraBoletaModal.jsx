@@ -48,7 +48,7 @@ export default function AgregarHorasExtraBoletaModal({ open, onCancel, onSubmit,
             <Select options={[
               { value: '25', label: '25%' },
               { value: '35', label: '35%' },
-              { value: '100', label: '100% — feriado o descanso trabajado (no es recargo nocturno)' },
+              { value: '100', label: '100% — feriado/descanso' },
             ]} />
           </Form.Item>
         </div>
