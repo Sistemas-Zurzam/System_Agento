@@ -38,6 +38,9 @@ use RuntimeException;
  */
 class CalcularReciboHonorarios
 {
+    /** Lo que no se prestó: reduce el importe del recibo y, con él, la base de la retención de 4ta. */
+    private const DESCUENTOS_DEL_SERVICIO = ['DESCUENTO_FALTA', 'DESCUENTO_TARDANZA', 'DESCUENTO_TARDANZA_CLASES', 'DESCUENTO_CLASE_NO_BRINDADA'];
+
     public function calcular(Colaborador $colaborador, string $fechaInicio, string $fechaFin, string $fechaCorte, ?int $cicloId = null, ?float $salarioBaseOverride = null, ?string $finAsistencia = null, bool $prorratearRango = false): array
     {
         $parametros = ParametrosVigentesResolver::paraHonorarios($colaborador->empresa, $fechaCorte);
@@ -149,28 +152,9 @@ class CalcularReciboHonorarios
             })
             ->filter(fn (array $feriado): bool => $feriado['monto'] > 0)
             ->values();
-        $ingresosAdicionales = collect($conceptosManuales)
-            ->where('tipo', 'ingreso')
-            ->sum(fn (array $manual) => (float) $manual['linea']['monto'])
-            + $feriadosTrabajados->sum('monto');
-        $baseServicio = $honorarioDelPeriodo + $ingresosAdicionales;
-
-        $retencion = 0.0;
         $alertas = [];
         if ($pagoPorHora && $pagoPorClases['sin_tarifa'] > 0) {
             $alertas[] = "{$pagoPorClases['sin_tarifa']} clase(s) dictada(s) no se pagaron: la instructora titular no tiene tarifa por hora vigente a la fecha de la clase.";
-        }
-
-        if ($colaborador->tiene_suspension_renta_4ta) {
-            $formulaRetencion = 'Sin retención — el colaborador presentó constancia de suspensión de retenciones de renta de 4ta.';
-        } elseif ($baseServicio <= $parametros['umbral_retencion_4ta']) {
-            $formulaRetencion = "Sin retención — el honorario ({$honorarioDelPeriodo}) no supera el umbral vigente (S/ {$parametros['umbral_retencion_4ta']}).";
-        } else {
-            $retencion = round($baseServicio * $parametros['tasa_retencion_4ta'], 2);
-            $formulaRetencion = "{$parametros['tasa_retencion_4ta']} × honorario del período ({$honorarioDelPeriodo}) — supera el umbral de S/ {$parametros['umbral_retencion_4ta']}";
-        }
-        if ($ingresosAdicionales > 0) {
-            $formulaRetencion .= " (incluye S/ {$ingresosAdicionales} en ingresos adicionales)";
         }
 
         $ingresos = [[
@@ -192,18 +176,11 @@ class CalcularReciboHonorarios
                     : 'Monto pactado vigente para este período (historial remunerativo del colaborador)')),
         ]];
 
-        $egresos = [[
-            'codigo' => 'RETENCION_RENTA_4TA',
-            'monto' => $retencion,
-            'base_utilizada' => $baseServicio,
-            'tasa_aplicada' => $colaborador->tiene_suspension_renta_4ta ? null : $parametros['tasa_retencion_4ta'],
-            'cantidad' => null,
-            'formula_texto' => $formulaRetencion,
-        ]];
+        $egresos = [];
 
         // Pago por clases con sueldo base (solo empresas con «Pago por clases»): la boleta muestra el sueldo acordado como
         // honorario bruto y cada ajuste en su propia línea. El neto es el mismo que daba el honorario ya ajustado
-        // ($honorarioDelPeriodo, que sigue siendo la base de la retención); solo cambia cómo se presenta.
+        // ($honorarioDelPeriodo); solo cambia cómo se presenta.
         if ($pagoPorHora && isset($pagoPorClases['sueldo_base'])) {
             $ajuste = $pagoPorClases['ajuste'];
             $cubiertas = (float) $ajuste['cubiertas']['bruto'];
@@ -320,6 +297,8 @@ class CalcularReciboHonorarios
             }
         }
 
+        array_unshift($egresos, $this->retencionCuarta($colaborador, $ingresos, $egresos, $parametros));
+
         $totalIngresos = round(collect($ingresos)->sum('monto'), 2);
         $totalEgresos = round(collect($egresos)->sum('monto'), 2);
 
@@ -349,6 +328,54 @@ class CalcularReciboHonorarios
                     ? 'recibos-honorarios-v3-dias-presentes'
                     : 'recibos-honorarios-v2-asistencia-configurable'),
             'alertas' => $alertas,
+        ];
+    }
+
+    /**
+     * Retención de 4ta sobre el importe del recibo por honorarios: todo lo
+     * que se paga por el servicio (honorario, feriados, horas extra y
+     * adicionales) menos lo que no se prestó (faltas, tardanzas, clases no
+     * brindadas) y menos el adelanto, que no forma parte de este recibo.
+     *
+     * El umbral se compara ANTES de restar el adelanto: pedir uno no cambia
+     * lo ganado en el mes, así que no debe librar de la retención. Los demás
+     * descuentos (compra de mercadería, error operativo, consumos) son
+     * deudas del locador, no un menor servicio: no reducen la base.
+     *
+     * @return array<string, mixed> Línea de egreso RETENCION_RENTA_4TA.
+     */
+    private function retencionCuarta(Colaborador $colaborador, array $ingresos, array $egresos, array $parametros): array
+    {
+        $adicionales = round(collect($ingresos)->where('codigo', '!=', 'HONORARIO_BRUTO')->sum('monto'), 2);
+        $noPrestado = round(collect($egresos)->whereIn('codigo', self::DESCUENTOS_DEL_SERVICIO)->sum('monto'), 2);
+        $adelanto = round(collect($egresos)->where('codigo', 'ADELANTO_SUELDO')->sum('monto'), 2);
+        $servicio = max(0.0, round(collect($ingresos)->sum('monto') - $noPrestado, 2));
+        $base = max(0.0, round($servicio - $adelanto, 2));
+        $tasa = $parametros['tasa_retencion_4ta'];
+        $umbral = $parametros['umbral_retencion_4ta'];
+
+        $monto = 0.0;
+        if ($colaborador->tiene_suspension_renta_4ta) {
+            $formula = 'Sin retención — el colaborador presentó constancia de suspensión de retenciones de renta de 4ta.';
+        } elseif ($servicio <= $umbral) {
+            $formula = "Sin retención — el total del servicio (S/ {$servicio}) no supera el umbral vigente (S/ {$umbral}).";
+        } else {
+            $monto = round($base * $tasa, 2);
+            $detalle = array_filter([
+                $adicionales > 0 ? "incluye S/ {$adicionales} en feriados, horas extra y adicionales" : null,
+                $noPrestado > 0 ? "resta S/ {$noPrestado} por faltas y tardanzas" : null,
+                $adelanto > 0 ? "resta S/ {$adelanto} de adelanto" : null,
+            ]);
+            $formula = "{$tasa} × total del recibo (S/ {$base})".($detalle ? ' — '.implode('; ', $detalle) : '')." — supera el umbral de S/ {$umbral}";
+        }
+
+        return [
+            'codigo' => 'RETENCION_RENTA_4TA',
+            'monto' => $monto,
+            'base_utilizada' => $base,
+            'tasa_aplicada' => $colaborador->tiene_suspension_renta_4ta ? null : $tasa,
+            'cantidad' => null,
+            'formula_texto' => $formula,
         ];
     }
 

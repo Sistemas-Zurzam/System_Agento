@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Modules\Asistencia\Models\AsistenciaHoraExtra;
 use App\Modules\Asistencia\Models\AsistenciaResultadoDiario;
 use App\Modules\Configuracion\Models\ParametroLaboralDefinicion;
 use App\Modules\Configuracion\Models\ParametroLaboralValor;
@@ -181,6 +182,97 @@ class PagoHonorariosPorDiasPresentesTest extends TestCase
         $this->assertSame(2300.0, $resultado['total_ingresos']);
         $this->assertSame(2300.0, $resultado['neto_a_pagar']);
         $this->assertSame(500.0, collect($resultado['ingresos'])->firstWhere('codigo', $codigo)['monto']);
+    }
+
+    /** Caso contrastado con el recibo emitido en SUNAT: total 6,942.13, retención 555.37, neto 6,386.76. */
+    public function test_la_retencion_de_4ta_se_calcula_sobre_el_total_del_recibo(): void
+    {
+        [$colaborador, $ciclo] = $this->locadorDeDiciembre(5000);
+        foreach (['2026-12-08', '2026-12-09'] as $feriado) {
+            $this->resultadoDiario($colaborador, $feriado, ['tipo_dia' => 'feriado', 'estado' => 'feriado', 'minutos_trabajados' => 480]);
+        }
+        $this->resultadoDiario($colaborador, '2026-12-10', ['tipo_dia' => 'laborable', 'estado' => 'falta', 'minutos_trabajados' => 0]);
+        $laborable = $this->resultadoDiario($colaborador, '2026-12-03', ['tipo_dia' => 'laborable', 'estado' => 'presente', 'minutos_trabajados' => 480]);
+        foreach (['25' => 2062, '35' => 2518] as $tasa => $minutos) { // 34.37 h y 41.97 h
+            AsistenciaHoraExtra::create([
+                'empresa_id' => $colaborador->empresa_id, 'colaborador_id' => $colaborador->id, 'resultado_diario_id' => $laborable->id,
+                'fecha' => '2026-12-03', 'tasa' => (string) $tasa, 'minutos_observados' => $minutos, 'minutos_aprobados' => $minutos,
+                'estado' => AsistenciaHoraExtra::ESTADO_APROBADO,
+            ]);
+        }
+        $this->registrarConcepto($colaborador, $ciclo, 'ADELANTO_SUELDO', 300);
+
+        $recibo = $this->calcularDiciembre($colaborador, $ciclo);
+        $retencion = collect($recibo['egresos'])->firstWhere('codigo', 'RETENCION_RENTA_4TA');
+
+        $this->assertSame(7408.8, $recibo['total_ingresos']);
+        $this->assertSame(6942.13, $retencion['base_utilizada']);
+        $this->assertSame(555.37, $retencion['monto']);
+        $this->assertSame(6386.76, $recibo['neto_a_pagar']);
+    }
+
+    public function test_el_umbral_de_4ta_mira_el_total_del_servicio_y_el_adelanto_no_libra_de_la_retencion(): void
+    {
+        [$colaborador, $ciclo] = $this->locadorDeDiciembre(3600);
+        $this->registrarConcepto($colaborador, $ciclo, 'ADELANTO_SUELDO', 300);
+        $retencion = collect($this->calcularDiciembre($colaborador, $ciclo)['egresos'])->firstWhere('codigo', 'RETENCION_RENTA_4TA');
+        $this->assertSame(264.0, $retencion['monto']); // 3,300 × 8%
+
+        // Una falta sí reduce el servicio: 3,600 − 120 = 3,480, por debajo del umbral.
+        $this->resultadoDiario($colaborador, '2026-12-10', ['tipo_dia' => 'laborable', 'estado' => 'falta', 'minutos_trabajados' => 0]);
+        $retencion = collect($this->calcularDiciembre($colaborador, $ciclo)['egresos'])->firstWhere('codigo', 'RETENCION_RENTA_4TA');
+        $this->assertSame(0.0, $retencion['monto']);
+    }
+
+    public function test_una_compra_de_mercaderia_no_reduce_la_base_de_la_retencion_de_4ta(): void
+    {
+        [$colaborador, $ciclo] = $this->locadorDeDiciembre(5000);
+        $this->registrarConcepto($colaborador, $ciclo, 'DESCUENTO_COMPRA_MERCADERIA', 200);
+
+        $recibo = $this->calcularDiciembre($colaborador, $ciclo);
+
+        $this->assertSame(400.0, collect($recibo['egresos'])->firstWhere('codigo', 'RETENCION_RENTA_4TA')['monto']);
+        $this->assertSame(4400.0, $recibo['neto_a_pagar']);
+    }
+
+    /** @return array{0: Colaborador, 1: CicloRemunerativo} */
+    private function locadorDeDiciembre(float $honorario): array
+    {
+        $this->seed(DatabaseSeeder::class);
+        $colaborador = $this->crearColaborador(atributos: [
+            'tipo_contrato' => 'locacion_servicios', 'regimen_laboral' => 'Locacion de Servicios', 'fecha_ingreso' => '2026-09-01',
+        ]);
+        $colaborador->remuneraciones()->update(['salario' => $honorario, 'vigencia_desde' => '2026-09-01']);
+        foreach (['renta_4ta_tasa' => 8, 'renta_4ta_umbral' => 3500] as $clave => $valor) {
+            ParametroLaboralValor::create([
+                'empresa_id' => $colaborador->empresa_id,
+                'definicion_id' => ParametroLaboralDefinicion::where('clave', $clave)->value('id'),
+                'regimen_laboral' => 'Locacion de Servicios', 'vigencia_desde' => '2026-09-01', 'valor' => $valor, 'motivo' => 'Configuración de prueba',
+            ]);
+        }
+        $ciclo = CicloRemunerativo::create([
+            'empresa_id' => $colaborador->empresa_id, 'nombre' => 'Diciembre 2026', 'fecha_inicio' => '2026-12-01', 'fecha_fin' => '2026-12-31',
+            'fecha_corte_asistencia' => '2026-12-31', 'fecha_pago' => '2026-12-31', 'estado' => 'abierto',
+        ]);
+
+        return [$colaborador, $ciclo];
+    }
+
+    private function resultadoDiario(Colaborador $colaborador, string $fecha, array $datos): AsistenciaResultadoDiario
+    {
+        return AsistenciaResultadoDiario::create(['empresa_id' => $colaborador->empresa_id, 'colaborador_id' => $colaborador->id,
+            'fecha' => $fecha, 'procesado_at' => now(), ...$datos]);
+    }
+
+    private function registrarConcepto(Colaborador $colaborador, CicloRemunerativo $ciclo, string $codigo, float $monto): void
+    {
+        app(CicloRemunerativoService::class)->registrarConcepto($colaborador->empresa, $ciclo, $colaborador,
+            ['concepto_id' => ConceptoRemuneracion::where('codigo', $codigo)->value('id'), 'monto' => $monto], \App\Models\User::firstOrFail()->id);
+    }
+
+    private function calcularDiciembre(Colaborador $colaborador, CicloRemunerativo $ciclo): array
+    {
+        return app(CalcularReciboHonorarios::class)->calcular($colaborador->fresh(), '2026-12-01', '2026-12-31', '2026-12-31', $ciclo->id);
     }
 
     public function test_locador_con_honorario_vigente_despues_del_corte_y_dentro_del_mes_pagado_no_se_omite(): void
