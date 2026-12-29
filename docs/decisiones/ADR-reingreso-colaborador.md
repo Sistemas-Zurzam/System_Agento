@@ -55,7 +55,7 @@ Endpoint: `POST /api/colaboradores/{colaborador}/reingreso`, permiso `colaborado
 
 1. El colaborador pertenece a la empresa activa, está cesado (`activo = false`, `fecha_cese` no nula) y no está eliminado.
 2. `fecha_ingreso_nueva > fecha_cese`.
-3. **Liquidación del vínculo anterior cerrada:** existe una `LiquidacionCese` vigente para ese `fecha_cese` en estado `aprobada` o `pagada`. Si está en `calculada`, se bloquea, porque se calcula con las fechas del colaborador y tras el reingreso las perdería.
+3. **Liquidación del vínculo anterior cerrada:** existe una `LiquidacionCese` vigente para ese `fecha_cese` en estado `aprobada` o `pagada`. Si está en `calculada`, se bloquea, porque se calcula con las fechas del colaborador y tras el reingreso las perdería. **No se exige si el vínculo anterior era de locación de servicios** (recibos por honorarios): no genera beneficios sociales y el sistema no permite liquidarlo.
 4. **El ciclo que contiene `fecha_cese` está cerrado o pagado**, para que nada recalcule la boleta del mes del cese con las fechas nuevas.
 5. No hay complementarias en borrador (`calculada`) sobre boletas del vínculo anterior.
 

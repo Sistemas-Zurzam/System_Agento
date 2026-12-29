@@ -94,6 +94,23 @@ class ReingresoColaboradorTest extends TestCase
         $this->assertFalse((bool) Colaborador::find($this->colaborador->id)->activo);
     }
 
+    public function test_un_locador_reingresa_sin_liquidacion_pero_con_el_ciclo_del_cese_cerrado(): void
+    {
+        $this->colaborador->update(['tipo_contrato' => 'locacion_servicios', 'regimen_laboral' => 'Locacion de Servicios', 'tipo_trabajador' => 'locador', 'categoria_trabajador' => null]);
+        $datos = [...$this->datos(), 'tipo_contrato' => 'locacion_servicios', 'regimen_laboral' => 'Locacion de Servicios', 'categoria_trabajador' => null];
+
+        $this->cicloDelCese('abierto');
+        $this->withHeaders($this->headers)->postJson($this->url(), $datos)
+            ->assertStatus(422)->assertJsonValidationErrors('ciclo')->assertJsonMissingValidationErrors('liquidacion');
+
+        CicloRemunerativo::where('nombre', 'Ciclo del cese')->update(['estado' => 'pagado']);
+        $this->withHeaders($this->headers)->postJson($this->url(), $datos)
+            ->assertOk()->assertJsonPath('data.activo', true);
+
+        $this->assertDatabaseHas('colaborador_vinculos_anteriores', ['colaborador_id' => $this->colaborador->id, 'tipo_trabajador' => 'locador']);
+        $this->assertDatabaseCount('liquidaciones_cese', 0);
+    }
+
     public function test_exige_el_ciclo_del_cese_cerrado_o_pagado(): void
     {
         $this->liquidacion('aprobada');

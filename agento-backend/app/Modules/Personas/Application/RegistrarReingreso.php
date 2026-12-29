@@ -193,7 +193,11 @@ class RegistrarReingreso
             ->whereDate('fecha_cese', $fechaCese)
             ->where('estado', '!=', 'anulada')
             ->first();
-        if (! $liquidacion || ! in_array($liquidacion->estado, self::ESTADOS_LIQUIDACION_CERRADA, true)) {
+        // Un locador no genera beneficios sociales: LiquidacionCeseService no
+        // permite liquidarlo, así que exigírsela impediría siempre su reingreso.
+        // Mismo criterio que ese servicio: el régimen de la ficha.
+        $sinLiquidacionPorLocacion = ! $liquidacion && $colaborador->regimen_laboral === 'Locacion de Servicios';
+        if (! $sinLiquidacionPorLocacion && ! in_array($liquidacion?->estado, self::ESTADOS_LIQUIDACION_CERRADA, true)) {
             throw ValidationException::withMessages(['liquidacion' => 'La liquidación del vínculo anterior debe estar aprobada o pagada antes de registrar el reingreso (Nóminas → Liquidaciones).']);
         }
 

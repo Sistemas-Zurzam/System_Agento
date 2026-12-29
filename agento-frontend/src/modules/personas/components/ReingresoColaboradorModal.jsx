@@ -93,7 +93,7 @@ export default function ReingresoColaboradorModal({ open, colaborador, submittin
         type="info"
         showIcon
         message="El reingreso es un vínculo laboral nuevo."
-        description={`Se conserva la ficha y su historial; el vínculo anterior${fechaCese ? ` (cesado el ${fechaCese.format('DD/MM/YYYY')})` : ''} queda archivado. Para registrarlo, su liquidación debe estar aprobada o pagada y el ciclo del mes del cese, cerrado. Los datos personales, previsionales y bancarios se revisan después en la ficha.`}
+        description={`Se conserva la ficha y su historial; el vínculo anterior${fechaCese ? ` (cesado el ${fechaCese.format('DD/MM/YYYY')})` : ''} queda archivado. Para registrarlo, el ciclo del mes del cese debe estar cerrado y, si estaba en planilla, su liquidación aprobada o pagada (no aplica a recibos por honorarios). Los datos personales, previsionales y bancarios se revisan después en la ficha.`}
       />
       <Form form={form} layout="vertical" onFinish={guardar} requiredMark="optional">
         <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
